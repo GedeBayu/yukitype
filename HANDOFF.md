@@ -4,9 +4,12 @@ Untuk agen/pengembang berikutnya. Baca ini sebelum mengubah apa pun.
 
 ## Status
 
-Milestone 1 selesai dibangun dan dipaketkan (belum tentu sudah diterbitkan;
-cek tab Releases). Berikutnya milestone 2 (lihat ROADMAP.md), dan hanya
-setelah pemilik menguji milestone 1 di laptop Windows-nya.
+Milestone 1 diterbitkan (prerelease v0.1.0-milestone.1). Milestone 1.1
+(updater dua klik, dimajukan dari milestone 3 atas permintaan pemilik)
+selesai dibangun dan dipaketkan; publikasi oleh agen induk. Berikutnya
+milestone 2 (lihat ROADMAP.md), setelah pemilik menguji di laptop
+Windows-nya. Tes updater sungguhan (tukar exe + buka ulang) baru bisa
+terbukti saat update dari 1.1 ke milestone berikutnya.
 
 ## Arsitektur
 
@@ -23,7 +26,13 @@ setelah pemilik menguji milestone 1 di laptop Windows-nya.
   worker koreksi (SendInput Unicode), deteksi aplikasi depan + kolom
   password (UI Automation `CurrentIsPassword`, di thread sendiri, tidak
   pernah di dalam hook callback), hotkey Ctrl+Alt+Y, tray, close-to-tray.
-- `src/app.rs` + `src/theme.rs` — UI egui Yukino Glass.
+- `src/updater.rs` — updater GitHub Releases (adaptasi YukiSurf 1.1):
+  cek API + fallback Atom, cache hasil <1 menit di shell, unduh
+  `YukiType.exe` + `.sha256`, verifikasi sebelum tukar exe, buka ulang,
+  bersihkan `.exe.old` saat start. `CURRENT_VERSION` naik bersama tag
+  rilis; versi hanya tampil di bagian Pembaruan tab Status.
+- `src/app.rs` + `src/theme.rs` — UI egui Yukino Glass, termasuk bagian
+  Pembaruan (dua tombol, progres, catatan rilis lipat, log live).
 - `tests/dictionary_battery.rs` — baterai uji kamus asli (ignored,
   butuh env `YUKITYPE_ID_DIC`/`YUKITYPE_EN_DIC`).
 
@@ -62,6 +71,10 @@ setelah pemilik menguji milestone 1 di laptop Windows-nya.
     hanya alasannya, tanpa katanya.
 11. Pengaturan tidak pernah di-reset diam-diam; semua field serde
     default. Reset aturan aplikasi = kembali ke default bawaan.
+12. **Updater tidak pernah diam-diam.** Unduh/pasang hanya setelah klik
+    "Unduh dan pasang"; SHA-256 wajib cocok sebelum exe disentuh;
+    kegagalan di tahap mana pun tercatat di log pembaruan + jalur unduh
+    manual. Data `%APPDATA%\YukiType` tidak disentuh updater.
 
 ## Batas yang diketahui
 

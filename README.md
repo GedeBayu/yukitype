@@ -8,7 +8,7 @@ Contoh: mengetik `mmebuat ` di aplikasi apa pun langsung menjadi
 `membuat `, `sofware ` menjadi `software `. Backspace tepat setelah
 koreksi mengembalikan kata aslinya dan kata itu tidak dikoreksi lagi.
 
-## Fitur milestone 1
+## Fitur
 
 - Koreksi typo jarak edit 1 (huruf dobel, kurang, kelebihan, tertukar,
   salah huruf) untuk Bahasa Indonesia dan Inggris, kapitalisasi mengikuti
@@ -25,6 +25,12 @@ koreksi mengembalikan kata aslinya dan kata itu tidak dikoreksi lagi.
 - Log diagnostik live yang bisa disalin/dibersihkan dan dimatikan.
   Log hanya mencatat kata yang dikoreksi, tidak pernah isi ketikan utuh.
 - Antarmuka Yukino Glass yang ringkas: Status, Kamus Pribadi, Aplikasi, Log.
+- **Pembaruan dua klik** di tab Status: "Periksa pembaruan", lalu
+  "Unduh dan pasang". Catatan rilis tampil terbaca, unduhan diverifikasi
+  SHA-256 sebelum dipasang (gagal cocok = dibatalkan, exe lama utuh),
+  log pembaruan live bisa disalin/dibersihkan, dan pemeriksaan otomatis
+  saat aplikasi dibuka bisa dimatikan. Tidak ada pembaruan diam-diam;
+  pengaturan dan kamus pribadi tidak disentuh updater.
 
 ## Kamus
 
@@ -59,8 +65,8 @@ yang dikirim ke mana pun.
 ## Pengaturan
 
 `%APPDATA%\YukiType\settings.json` — status aktif, aturan per aplikasi,
-kamus pribadi, log on/off, dan state buka/tutup bagian UI. Pengaturan
-tidak pernah di-reset diam-diam saat update.
+kamus pribadi, log on/off, cek pembaruan otomatis, dan state buka/tutup
+bagian UI. Pengaturan tidak pernah di-reset diam-diam saat update.
 
 ## Lisensi
 
