@@ -22,6 +22,9 @@ pub struct YukiTypeApp {
     shared: Arc<Shared>,
     new_personal: String,
     new_app: String,
+    new_abbr: String,
+    new_expansion: String,
+    abbr_error: Option<String>,
     // Updater (milestone 1.1): dua klik, log live, worker thread.
     update_rx: Option<Receiver<UpdateEvent>>,
     checking_update: bool,
@@ -42,6 +45,16 @@ impl YukiTypeApp {
         let settings = Settings::load();
         let shared = Arc::new(Shared::new(settings));
         shared.log("YukiType dimulai");
+        // Segarkan nilai Run autostart ke path exe saat ini setiap
+        // start (tahan exe dipindah/diganti updater); mati = dihapus.
+        #[cfg(windows)]
+        {
+            let enabled = shared.settings.lock().unwrap().autostart_enabled;
+            match crate::autostart::apply(enabled) {
+                Ok(message) => shared.log(&message),
+                Err(message) => shared.log(&message),
+            }
+        }
         dict_fetch::spawn_load(shared.clone(), false);
         #[cfg(windows)]
         let tray = {
@@ -58,6 +71,9 @@ impl YukiTypeApp {
             shared,
             new_personal: String::new(),
             new_app: String::new(),
+            new_abbr: String::new(),
+            new_expansion: String::new(),
+            abbr_error: None,
             update_rx: None,
             checking_update: false,
             installing_update: false,
@@ -342,9 +358,9 @@ impl YukiTypeApp {
                     }
                     ui.label(
                         egui::RichText::new(
-                            "Kamus lengkap diunduh sekali saat pertama jalan, lalu \
-                             tersimpan di laptop ini beserta lisensinya. Koreksi \
-                             sendiri selalu offline.",
+                            "Kamus + data frekuensi diunduh sekali saat pertama jalan, \
+                             lalu tersimpan di laptop ini beserta lisensinya. \
+                             Koreksi sendiri selalu offline.",
                         )
                         .size(12.0)
                         .color(theme::TEXT_DIM),
@@ -389,6 +405,39 @@ impl YukiTypeApp {
                         self.shared.settings.lock().unwrap().log_enabled = log_enabled;
                         self.save_settings();
                     }
+                    let mut cap = self.shared.settings.lock().unwrap().sentence_capitalization;
+                    if ui.checkbox(&mut cap, "Kapitalisasi awal kalimat").changed() {
+                        self.shared.settings.lock().unwrap().sentence_capitalization = cap;
+                        self.save_settings();
+                        self.shared.log(&format!(
+                            "Kapitalisasi awal kalimat: {}",
+                            if cap { "menyala" } else { "mati" }
+                        ));
+                    }
+                    let mut learning = self.shared.settings.lock().unwrap().learning_enabled;
+                    if ui
+                        .checkbox(&mut learning, "Belajar dari kebiasaan mengetik")
+                        .changed()
+                    {
+                        self.shared.settings.lock().unwrap().learning_enabled = learning;
+                        self.save_settings();
+                        self.shared.log(&format!(
+                            "Belajar dari kebiasaan: {}",
+                            if learning { "menyala" } else { "mati" }
+                        ));
+                    }
+                    let mut autostart = self.shared.settings.lock().unwrap().autostart_enabled;
+                    if ui
+                        .checkbox(&mut autostart, "Jalan otomatis saat Windows menyala")
+                        .changed()
+                    {
+                        self.shared.settings.lock().unwrap().autostart_enabled = autostart;
+                        self.save_settings();
+                        match crate::autostart::apply(autostart) {
+                            Ok(message) => self.shared.log(&message),
+                            Err(message) => self.shared.log(&message),
+                        }
+                    }
                     ui.label(
                         egui::RichText::new(
                             "Log hanya mencatat kata yang dikoreksi, tidak pernah \
@@ -401,18 +450,22 @@ impl YukiTypeApp {
                 ui.end_row();
             });
         ui.add_space(8.0);
+        self.stats_section(ui);
+        ui.add_space(8.0);
         self.update_section(ui);
         ui.add_space(8.0);
         let full_w = (ui.available_width() - 34.0).max(300.0);
         Self::card(ui, full_w, |ui| {
             ui.label(egui::RichText::new("Batas kemampuan, apa adanya").strong());
             ui.label(
-                "Koreksi hanya untuk typo yang sangat yakin (satu kandidat). Kata slang, \
-                 nama, dan kata yang sudah valid tidak diubah. Koreksi mati default di \
-                 Valorant, terminal, aplikasi kredensial, AutoCAD, dan Revit. Bila status \
-                 kolom password tidak bisa dipastikan, koreksi tetap jalan kecuali di \
-                 aplikasi kredensial. Aplikasi yang berjalan sebagai administrator tidak \
-                 bisa dikoreksi kecuali YukiType juga dijalankan sebagai administrator.",
+                "Koreksi hanya untuk typo yang sangat yakin: satu kandidat, atau satu \
+                 kandidat yang jauh lebih umum dipakai daripada pesaingnya (ranking \
+                 frekuensi). Kata slang, nama, dan kata yang sudah valid tidak diubah. \
+                 Koreksi mati default di Valorant, terminal, aplikasi kredensial, \
+                 AutoCAD, dan Revit. Bila status kolom password tidak bisa dipastikan, \
+                 statusnya diperiksa ulang sebelum koreksi pertama; bila ternyata kolom \
+                 password, koreksi ditahan. Aplikasi yang berjalan sebagai administrator \
+                 tidak bisa dikoreksi kecuali YukiType juga dijalankan sebagai administrator.",
             );
         });
     }
@@ -582,6 +635,99 @@ impl YukiTypeApp {
         });
     }
 
+    /// Statistik koreksi lokal (milestone 2): ringkas, grafik 7 hari.
+    fn stats_section(&mut self, ui: &mut egui::Ui) {
+        let full_w = (ui.available_width() - 34.0).max(300.0);
+        let today = crate::state::local_date();
+        let stats = self.shared.settings.lock().unwrap().stats.clone();
+        Self::card(ui, full_w, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Statistik koreksi").strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("Reset statistik").clicked() {
+                        self.shared.settings.lock().unwrap().stats.reset();
+                        self.save_settings();
+                        self.shared.log("Statistik koreksi direset");
+                    }
+                });
+            });
+            let most = stats
+                .most_corrected()
+                .map(|(w, n)| format!("{w} ({n}x)"))
+                .unwrap_or_else(|| "belum ada".to_string());
+            egui::Grid::new("stats-grid")
+                .num_columns(4)
+                .spacing([18.0, 2.0])
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(format!("{}", stats.total_corrections))
+                            .size(20.0)
+                            .strong()
+                            .color(theme::ACCENT),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!("{}", stats.today_corrections(&today)))
+                            .size(20.0)
+                            .strong()
+                            .color(theme::ACCENT),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!("{}", stats.total_undos))
+                            .size(20.0)
+                            .strong()
+                            .color(theme::ACCENT),
+                    );
+                    ui.label(egui::RichText::new(most).strong().color(theme::ACCENT));
+                    ui.end_row();
+                    for label in [
+                        "total koreksi",
+                        "hari ini",
+                        "undo",
+                        "paling sering dikoreksi",
+                    ] {
+                        ui.label(egui::RichText::new(label).size(11.0).color(theme::TEXT_DIM));
+                    }
+                    ui.end_row();
+                });
+            ui.add_space(6.0);
+            // Grafik batang 7 hari terakhir.
+            let days = stats.last_7_days(&today);
+            let max_n = days.iter().map(|(_, n)| *n).max().unwrap_or(0).max(1);
+            let chart_w = (full_w - 16.0).max(280.0);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(chart_w, 74.0), egui::Sense::hover());
+            let painter = ui.painter();
+            let col_w = chart_w / 7.0;
+            for (i, (label, n)) in days.iter().enumerate() {
+                let x = rect.left() + col_w * i as f32;
+                let bar_h = 44.0 * (*n as f32 / max_n as f32);
+                let bar = egui::Rect::from_min_size(
+                    egui::pos2(x + col_w * 0.22, rect.bottom() - 18.0 - bar_h),
+                    egui::vec2(col_w * 0.56, bar_h.max(2.0)),
+                );
+                painter.rect_filled(bar, 3.0, theme::ACCENT);
+                painter.text(
+                    egui::pos2(x + col_w / 2.0, rect.bottom() - 22.0 - bar_h),
+                    egui::Align2::CENTER_BOTTOM,
+                    n.to_string(),
+                    egui::FontId::proportional(11.0),
+                    theme::TEXT_DIM,
+                );
+                painter.text(
+                    egui::pos2(x + col_w / 2.0, rect.bottom() - 2.0),
+                    egui::Align2::CENTER_BOTTOM,
+                    label,
+                    egui::FontId::proportional(11.0),
+                    theme::TEXT_DIM,
+                );
+            }
+            ui.label(
+                egui::RichText::new("Hitungan lokal saja, tersimpan antar-update.")
+                    .size(11.0)
+                    .color(theme::TEXT_DIM),
+            );
+        });
+    }
+
     fn personal_tab(&mut self, ui: &mut egui::Ui) {
         theme::glass_card().show(ui, |ui| {
             ui.label(egui::RichText::new("Kamus pribadi & pengecualian").strong());
@@ -649,6 +795,165 @@ impl YukiTypeApp {
                 expanded = !expanded;
                 self.shared.settings.lock().unwrap().personal_expanded = expanded;
                 self.save_settings();
+            }
+        });
+        ui.add_space(8.0);
+        theme::glass_card().show(ui, |ui| {
+            ui.label(egui::RichText::new("Singkatan kustom").strong());
+            ui.label(
+                egui::RichText::new(
+                    "Singkatan buatanmu sendiri, mengembang saat spasi (mis. mksh -> makasih, \
+                     otw -> on the way). Tidak ada singkatan bawaan; slang tidak diubah \
+                     kecuali kamu yang mengaturnya. Undo Backspace mengembalikan singkatannya.",
+                )
+                .size(12.0)
+                .color(theme::TEXT_DIM),
+            );
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_abbr)
+                        .hint_text("singkatan")
+                        .desired_width(140.0),
+                );
+                ui.label("->");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_expansion)
+                        .hint_text("pengembangan")
+                        .desired_width(240.0),
+                );
+                if ui.button("Tambah").clicked() {
+                    let result = self
+                        .shared
+                        .settings
+                        .lock()
+                        .unwrap()
+                        .add_abbreviation(&self.new_abbr, &self.new_expansion);
+                    match result {
+                        Ok(()) => {
+                            self.save_settings();
+                            self.shared.log(&format!(
+                                "Singkatan kustom: \"{}\" -> \"{}\" ditambahkan",
+                                self.new_abbr.trim().to_lowercase(),
+                                self.new_expansion.trim()
+                            ));
+                            self.new_abbr.clear();
+                            self.new_expansion.clear();
+                            self.abbr_error = None;
+                        }
+                        Err(reason) => {
+                            self.shared
+                                .log(&format!("Singkatan kustom ditolak: {reason}"));
+                            self.abbr_error = Some(reason);
+                        }
+                    }
+                }
+            });
+            if let Some(error) = &self.abbr_error {
+                ui.label(egui::RichText::new(error).color(theme::WARN));
+            }
+            let abbrs = self.shared.settings.lock().unwrap().abbreviations.clone();
+            if abbrs.is_empty() {
+                ui.label(
+                    egui::RichText::new("Belum ada singkatan.")
+                        .size(12.0)
+                        .color(theme::TEXT_DIM),
+                );
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt("abbr-scroll")
+                    .max_height(220.0)
+                    .show(ui, |ui| {
+                        egui::Grid::new("abbr-grid")
+                            .num_columns(3)
+                            .spacing([12.0, 4.0])
+                            .show(ui, |ui| {
+                                for (abbr, expansion) in &abbrs {
+                                    ui.label(abbr);
+                                    ui.label(format!("-> {expansion}"));
+                                    if ui.small_button("Hapus").clicked() {
+                                        self.shared
+                                            .settings
+                                            .lock()
+                                            .unwrap()
+                                            .remove_abbreviation(abbr);
+                                        self.save_settings();
+                                        self.shared
+                                            .log(&format!("Singkatan kustom: \"{abbr}\" dihapus"));
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                    });
+            }
+        });
+        ui.add_space(8.0);
+        theme::glass_card().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Data belajar").strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("Hapus semua data belajar").clicked() {
+                        self.shared.settings.lock().unwrap().clear_learning();
+                        self.save_settings();
+                        self.shared.log("Data belajar dihapus semua");
+                    }
+                });
+            });
+            let mut learning = self.shared.settings.lock().unwrap().learning_enabled;
+            if ui
+                .checkbox(&mut learning, "Belajar dari kebiasaan mengetik")
+                .changed()
+            {
+                self.shared.settings.lock().unwrap().learning_enabled = learning;
+                self.save_settings();
+            }
+            ui.label(
+                egui::RichText::new(
+                    "Kata valid yang diketik 5 kali masuk kamus pribadi otomatis; kata yang \
+                     sering jadi tujuan koreksi naik prioritasnya. Yang disimpan hanya kata \
+                     dan hitungannya di laptop ini, tidak pernah kalimat utuh.",
+                )
+                .size(12.0)
+                .color(theme::TEXT_DIM),
+            );
+            let (counts, boosts) = {
+                let s = self.shared.settings.lock().unwrap();
+                (s.learned_counts.clone(), s.correction_boosts.clone())
+            };
+            if counts.is_empty() && boosts.is_empty() {
+                ui.label(
+                    egui::RichText::new("Belum ada data belajar.")
+                        .size(12.0)
+                        .color(theme::TEXT_DIM),
+                );
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt("learn-scroll")
+                    .max_height(220.0)
+                    .show(ui, |ui| {
+                        egui::Grid::new("learn-grid")
+                            .num_columns(3)
+                            .spacing([12.0, 4.0])
+                            .show(ui, |ui| {
+                                for (word, n) in &counts {
+                                    ui.label(word);
+                                    ui.label(format!("diketik {n}/5 kali"));
+                                    if ui.small_button("Lupakan").clicked() {
+                                        self.shared.settings.lock().unwrap().forget_learned(word);
+                                        self.save_settings();
+                                    }
+                                    ui.end_row();
+                                }
+                                for (word, n) in &boosts {
+                                    ui.label(word);
+                                    ui.label(format!("prioritas koreksi +{n}"));
+                                    if ui.small_button("Lupakan").clicked() {
+                                        self.shared.settings.lock().unwrap().forget_learned(word);
+                                        self.save_settings();
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                    });
             }
         });
     }

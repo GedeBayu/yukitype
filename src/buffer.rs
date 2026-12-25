@@ -25,8 +25,22 @@ pub enum Input {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     None,
-    Evaluate { word: String, delimiter: char },
+    Evaluate {
+        word: String,
+        delimiter: char,
+        /// Kata ini tepat setelah ". "/"! "/"? " (awal kalimat).
+        sentence_start: bool,
+    },
     Undo(CorrectionRecord),
+}
+
+/// Jenis penggantian yang diterapkan; undo memperlakukannya berbeda
+/// (hanya koreksi typo yang masuk pengecualian kamus pribadi).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplacementKind {
+    Correction,
+    Abbreviation,
+    Capitalization,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +48,7 @@ pub struct CorrectionRecord {
     pub original: String,
     pub corrected: String,
     pub delimiter: char,
+    pub kind: ReplacementKind,
 }
 
 #[derive(Debug, Default)]
@@ -41,6 +56,10 @@ pub struct Buffer {
     token: String,
     suppressed: bool,
     last_correction: Option<CorrectionRecord>,
+    /// Pembatas terakhir adalah . ! ? sehingga kata berikutnya awal kalimat.
+    sentence_pending: bool,
+    /// Baru saja mengetik . ! ? dan menunggu spasi pembuka kalimat.
+    sentence_punct: bool,
 }
 
 impl Buffer {
@@ -65,6 +84,8 @@ impl Buffer {
                 Some(record) => {
                     self.token.clear();
                     self.suppressed = false;
+                    self.sentence_pending = false;
+                    self.sentence_punct = matches!(record.delimiter, '.' | '!' | '?');
                     Action::Undo(record)
                 }
                 None => Action::None,
@@ -73,12 +94,16 @@ impl Buffer {
                 self.token.clear();
                 self.suppressed = false;
                 self.last_correction = None;
+                self.sentence_pending = false;
+                self.sentence_punct = false;
                 Action::None
             }
             Input::Suppress => {
                 self.token.clear();
                 self.suppressed = true;
                 self.last_correction = None;
+                self.sentence_pending = false;
+                self.sentence_punct = false;
                 Action::None
             }
             Input::Backspace => {
@@ -101,6 +126,21 @@ impl Buffer {
             }
             Input::Delimiter(d) => {
                 self.last_correction = None;
+                let sentence_start = self.sentence_pending;
+                // Hanya ". " / "! " / "? " (dengan spasi) yang membuka
+                // kalimat baru; "file.txt" tidak.
+                if matches!(d, '.' | '!' | '?') {
+                    self.sentence_punct = true;
+                    self.sentence_pending = false;
+                } else if d == ' ' && self.token.is_empty() && self.sentence_punct {
+                    self.sentence_pending = true;
+                    self.sentence_punct = false;
+                } else {
+                    self.sentence_pending = false;
+                    if d != ' ' {
+                        self.sentence_punct = false;
+                    }
+                }
                 if self.suppressed {
                     if d == ' ' {
                         self.suppressed = false;
@@ -112,7 +152,11 @@ impl Buffer {
                     return Action::None;
                 }
                 let word = std::mem::take(&mut self.token);
-                Action::Evaluate { word, delimiter: d }
+                Action::Evaluate {
+                    word,
+                    delimiter: d,
+                    sentence_start,
+                }
             }
         }
     }
@@ -138,7 +182,8 @@ mod tests {
             b.feed(Input::Delimiter(' ')),
             Action::Evaluate {
                 word: "mmebuat".into(),
-                delimiter: ' '
+                delimiter: ' ',
+                sentence_start: false
             }
         );
         assert_eq!(b.token(), "");
@@ -152,7 +197,8 @@ mod tests {
             b.feed(Input::Delimiter('.')),
             Action::Evaluate {
                 word: "sofware".into(),
-                delimiter: '.'
+                delimiter: '.',
+                sentence_start: false
             }
         );
     }
@@ -174,7 +220,8 @@ mod tests {
             b.feed(Input::Delimiter(' ')),
             Action::Evaluate {
                 word: "mmebuat".into(),
-                delimiter: ' '
+                delimiter: ' ',
+                sentence_start: false
             }
         );
     }
@@ -203,6 +250,7 @@ mod tests {
             original: "mmebuat".into(),
             corrected: "membuat".into(),
             delimiter: ' ',
+            kind: ReplacementKind::Correction,
         };
         b.note_correction(record.clone());
         assert_eq!(b.feed(Input::Undo), Action::Undo(record));
@@ -212,10 +260,44 @@ mod tests {
             original: "sofware".into(),
             corrected: "software".into(),
             delimiter: ' ',
+            kind: ReplacementKind::Correction,
         };
         b.note_correction(record2);
         b.feed(Input::Char('x'));
         assert_eq!(b.feed(Input::Undo), Action::None);
+    }
+
+    #[test]
+    fn sentence_start_after_period_space() {
+        let mut b = Buffer::new();
+        type_word(&mut b, "halo");
+        assert!(matches!(
+            b.feed(Input::Delimiter('.')),
+            Action::Evaluate {
+                sentence_start: false,
+                ..
+            }
+        ));
+        assert_eq!(b.feed(Input::Delimiter(' ')), Action::None);
+        type_word(&mut b, "dunia");
+        assert!(matches!(
+            b.feed(Input::Delimiter(' ')),
+            Action::Evaluate {
+                sentence_start: true,
+                ..
+            }
+        ));
+        // Tanpa spasi setelah titik bukan awal kalimat (file.txt).
+        type_word(&mut b, "file");
+        b.feed(Input::Delimiter('.'));
+        type_word(&mut b, "txt");
+        assert!(matches!(
+            b.feed(Input::Delimiter(' ')),
+            Action::Evaluate {
+                sentence_start: false,
+                ..
+            }
+        ));
     }
 
     #[test]

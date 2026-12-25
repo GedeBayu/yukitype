@@ -10,8 +10,9 @@
 
 #![cfg(windows)]
 
-use crate::buffer::{Action, Buffer, CorrectionRecord, Input};
-use crate::engine::Decision;
+use crate::buffer::{Action, Buffer, CorrectionRecord, Input, ReplacementKind};
+use crate::engine::SkipReason;
+use crate::smart::{self, Outcome, SmartContext};
 use crate::state::{ForegroundInfo, PasswordState, Shared};
 use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -45,6 +46,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
 static QUEUE: OnceLock<Arc<(Mutex<VecDeque<Input>>, Condvar)>> = OnceLock::new();
 static FG_TX: OnceLock<Mutex<std::sync::mpsc::Sender<bool>>> = OnceLock::new();
+/// Permintaan pemeriksaan ulang kolom password dari worker ke thread
+/// foreground (pemilik objek UI Automation), milestone 2.
+static RECHECK_TX: OnceLock<
+    Mutex<std::sync::mpsc::Sender<std::sync::mpsc::Sender<PasswordState>>>,
+> = OnceLock::new();
 
 fn queue_input(input: Input) {
     if let Some(q) = QUEUE.get() {
@@ -65,6 +71,9 @@ pub fn start(shared: Arc<Shared>) {
     let _ = QUEUE.set(queue.clone());
     let (fg_tx, fg_rx) = std::sync::mpsc::channel::<bool>();
     let _ = FG_TX.set(Mutex::new(fg_tx));
+    let (recheck_tx, recheck_rx) =
+        std::sync::mpsc::channel::<std::sync::mpsc::Sender<PasswordState>>();
+    let _ = RECHECK_TX.set(Mutex::new(recheck_tx));
 
     // Worker koreksi.
     {
@@ -75,7 +84,7 @@ pub fn start(shared: Arc<Shared>) {
     // Deteksi aplikasi depan + password (COM/UI Automation di thread ini).
     {
         let shared = shared.clone();
-        std::thread::spawn(move || foreground_loop(shared, fg_rx));
+        std::thread::spawn(move || foreground_loop(shared, fg_rx, recheck_rx));
     }
     // Hook + hotkey + WinEvent, dengan message loop sendiri.
     {
@@ -88,7 +97,7 @@ pub fn start(shared: Arc<Shared>) {
 
 fn worker_loop(shared: Arc<Shared>, queue: Arc<(Mutex<VecDeque<Input>>, Condvar)>) {
     let mut buffer = Buffer::new();
-    let debug_log = std::env::var("YUKITYPE_DEBUG_LOG").is_ok();
+    let mut unsaved_learning: u32 = 0;
     loop {
         let input = {
             let (lock, cvar) = &*queue;
@@ -108,18 +117,32 @@ fn worker_loop(shared: Arc<Shared>, queue: Arc<(Mutex<VecDeque<Input>>, Condvar)
                 if send_replace(backspaces, &text) {
                     {
                         let mut s = shared.settings.lock().unwrap();
-                        s.add_personal(&record.original);
+                        // Hanya undo koreksi typo yang masuk pengecualian;
+                        // undo singkatan/kapitalisasi tidak.
+                        if record.kind == ReplacementKind::Correction {
+                            s.add_personal(&record.original);
+                        }
+                        s.stats.record_undo(&crate::state::local_date());
                         s.save();
                     }
                     shared.log(&format!(
-                        "Undo: \"{}\" dikembalikan, kata ini tidak dikoreksi lagi",
-                        record.original
+                        "Undo: \"{}\" dikembalikan{}",
+                        record.original,
+                        if record.kind == ReplacementKind::Correction {
+                            ", kata ini tidak dikoreksi lagi"
+                        } else {
+                            ""
+                        }
                     ));
                 } else {
                     shared.log("Undo gagal dikirim ke aplikasi depan");
                 }
             }
-            Action::Evaluate { word, delimiter } => {
+            Action::Evaluate {
+                word,
+                delimiter,
+                sentence_start,
+            } => {
                 // Bila ketikan berikutnya sudah masuk antrean, kursor
                 // mungkin sudah berpindah; lewati daripada merusak teks.
                 let pending = {
@@ -127,25 +150,51 @@ fn worker_loop(shared: Arc<Shared>, queue: Arc<(Mutex<VecDeque<Input>>, Condvar)
                     !lock.lock().unwrap().is_empty()
                 };
                 if pending {
-                    if debug_log {
-                        shared.log("Koreksi dilewati: ketikan berikutnya sudah masuk");
-                    }
+                    shared.log("Koreksi dilewati: ketikan berikutnya sudah masuk");
                     continue;
                 }
                 if !active(&shared) {
                     continue;
                 }
-                let personal: HashSet<String> = shared
-                    .settings
-                    .lock()
-                    .unwrap()
-                    .personal_words
-                    .iter()
-                    .cloned()
-                    .collect();
-                let decision = shared.engine.read().unwrap().decide(&word, &personal);
-                match decision {
-                    Decision::Corrected { to, reason } => {
+                let (personal, abbreviations, boosts, cap_on, learning_on) = {
+                    let s = shared.settings.lock().unwrap();
+                    (
+                        s.personal_words.iter().cloned().collect::<HashSet<_>>(),
+                        s.abbreviations.clone(),
+                        s.correction_boosts
+                            .iter()
+                            .map(|(k, v)| (k.clone(), *v))
+                            .collect(),
+                        s.sentence_capitalization,
+                        s.learning_enabled,
+                    )
+                };
+                let outcome = {
+                    let engine = shared.engine.read().unwrap();
+                    smart::process(
+                        &engine,
+                        &word,
+                        &SmartContext {
+                            personal: &personal,
+                            abbreviations: &abbreviations,
+                            boosts: &boosts,
+                            sentence_capitalization: cap_on,
+                            sentence_start,
+                        },
+                    )
+                };
+                match outcome {
+                    Outcome::Replace { to, kind, reason } => {
+                        // Milestone 2: status password yang belum pasti
+                        // diperiksa ulang tepat sebelum koreksi pertama.
+                        if shared
+                            .password_recheck_needed
+                            .swap(false, Ordering::Relaxed)
+                            && !password_recheck_ok(&shared)
+                        {
+                            buffer.feed(Input::Reset);
+                            continue;
+                        }
                         let backspaces = word.chars().count() + 1;
                         let text = format!("{to}{delimiter}");
                         if send_replace(backspaces, &text) {
@@ -153,12 +202,26 @@ fn worker_loop(shared: Arc<Shared>, queue: Arc<(Mutex<VecDeque<Input>>, Condvar)
                                 original: word.clone(),
                                 corrected: to.clone(),
                                 delimiter,
+                                kind,
                             });
                             shared.undo_armed.store(true, Ordering::Relaxed);
                             shared.corrections_count.fetch_add(1, Ordering::Relaxed);
                             *shared.last_correction.lock().unwrap() =
-                                Some(format!("{word} → {to}"));
-                            shared.log(&format!("Koreksi: \"{word}\" → \"{to}\" ({reason})"));
+                                Some(format!("{word} -> {to}"));
+                            {
+                                let mut s = shared.settings.lock().unwrap();
+                                let original = (kind == ReplacementKind::Correction)
+                                    .then(|| word.to_lowercase());
+                                s.stats.record_correction(
+                                    &crate::state::local_date(),
+                                    original.as_deref(),
+                                );
+                                if kind == ReplacementKind::Correction {
+                                    s.note_correction_boost(&to.to_lowercase());
+                                }
+                                s.save();
+                            }
+                            shared.log(&format!("Koreksi: \"{word}\" -> \"{to}\" ({reason})"));
                         } else {
                             shared.log(&format!(
                                 "Koreksi \"{word}\" gagal dikirim (aplikasi depan mungkin \
@@ -166,14 +229,79 @@ fn worker_loop(shared: Arc<Shared>, queue: Arc<(Mutex<VecDeque<Input>>, Condvar)
                             ));
                         }
                     }
-                    Decision::Skipped(reason) => {
-                        if debug_log {
-                            // Hanya alasan, tidak pernah kata yang diketik.
+                    Outcome::ValidWord => {
+                        // Belajar: kata valid yang sering diketik masuk
+                        // kamus pribadi setelah 5 kali.
+                        if learning_on {
+                            let lower = word.to_lowercase();
+                            let promoted = {
+                                let mut s = shared.settings.lock().unwrap();
+                                let promoted = s.note_valid_word(&lower);
+                                unsaved_learning += 1;
+                                if promoted || unsaved_learning >= 20 {
+                                    s.save();
+                                    unsaved_learning = 0;
+                                }
+                                promoted
+                            };
+                            if promoted {
+                                shared.log(&format!(
+                                    "Belajar: \"{lower}\" sering diketik, masuk kamus pribadi"
+                                ));
+                            }
+                        }
+                    }
+                    Outcome::Skipped(reason) => {
+                        // Alasan skip dicatat tanpa katanya (milestone 2),
+                        // kecuali yang rutin: kata valid/slang/terlalu
+                        // pendek tidak membanjiri log.
+                        if !matches!(
+                            reason,
+                            SkipReason::ValidWord
+                                | SkipReason::SlangOrPersonal
+                                | SkipReason::TooShort
+                        ) {
                             shared.log(&format!("Dilewati: {}", reason.describe()));
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/// Periksa ulang kolom password lewat thread foreground. Mengembalikan
+/// false bila ternyata kolom password (koreksi harus ditahan).
+fn password_recheck_ok(shared: &Arc<Shared>) -> bool {
+    let Some(tx) = RECHECK_TX.get() else {
+        return true;
+    };
+    let (reply_tx, reply_rx) = std::sync::mpsc::channel::<PasswordState>();
+    if tx.lock().unwrap().send(reply_tx).is_err() {
+        return true;
+    }
+    match reply_rx.recv_timeout(std::time::Duration::from_millis(600)) {
+        Ok(PasswordState::Password) => {
+            shared.log(
+                "Pemeriksaan ulang: ternyata kolom password, koreksi ditahan \
+                 dan ketikan tidak ditampung",
+            );
+            false
+        }
+        Ok(PasswordState::NotPassword) => {
+            shared.log("Pemeriksaan ulang kolom password: bukan kolom password, koreksi jalan");
+            true
+        }
+        Ok(_) => {
+            shared.log(
+                "Pemeriksaan ulang kolom password tetap tidak bisa dipastikan; \
+                 koreksi tetap jalan (aplikasi kredensial tetap mati default)",
+            );
+            true
+        }
+        Err(_) => {
+            shared.log("Pemeriksaan ulang kolom password tidak menjawab; koreksi tetap jalan");
+            true
         }
     }
 }
@@ -473,7 +601,27 @@ unsafe fn key_to_char(vk: u32, scan: u32) -> KeyChar {
 
 // ------------------------------------------------------------ foreground
 
-fn foreground_loop(shared: Arc<Shared>, rx: std::sync::mpsc::Receiver<bool>) {
+fn check_password(automation: &Option<IUIAutomation>) -> PasswordState {
+    match automation {
+        Some(auto) => unsafe {
+            match auto.GetFocusedElement() {
+                Ok(el) => match el.CurrentIsPassword() {
+                    Ok(b) if b.as_bool() => PasswordState::Password,
+                    Ok(_) => PasswordState::NotPassword,
+                    Err(_) => PasswordState::Undetermined,
+                },
+                Err(_) => PasswordState::Undetermined,
+            }
+        },
+        None => PasswordState::Undetermined,
+    }
+}
+
+fn foreground_loop(
+    shared: Arc<Shared>,
+    rx: std::sync::mpsc::Receiver<bool>,
+    recheck_rx: std::sync::mpsc::Receiver<std::sync::mpsc::Sender<PasswordState>>,
+) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
@@ -487,10 +635,33 @@ fn foreground_loop(shared: Arc<Shared>, rx: std::sync::mpsc::Receiver<bool>) {
     }
     let self_elevated = process_elevated(None);
     let mut last_exe = String::new();
+    let mut last_password = PasswordState::Unknown;
     let mut logged_undetermined: HashSet<String> = HashSet::new();
     let mut logged_elevated: HashSet<String> = HashSet::new();
 
-    while let Ok(_focus_only) = rx.recv() {
+    loop {
+        // Tunggu kejadian fokus, tapi tetap melayani permintaan
+        // pemeriksaan ulang dari worker (milestone 2).
+        match rx.recv_timeout(std::time::Duration::from_millis(200)) {
+            Ok(_) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                while let Ok(reply) = recheck_rx.try_recv() {
+                    let state = check_password(&automation);
+                    if state == PasswordState::Password {
+                        shared.blocked.store(true, Ordering::Relaxed);
+                        shared.undo_armed.store(false, Ordering::Relaxed);
+                        queue_input(Input::Reset);
+                        let mut fg = shared.foreground.lock().unwrap();
+                        fg.password = PasswordState::Password;
+                        fg.correction_allowed = false;
+                        fg.reason = "kolom password".into();
+                    }
+                    let _ = reply.send(state);
+                }
+                continue;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
         // Gabungkan rentetan kejadian fokus menjadi pemeriksaan terakhir.
         while rx.try_recv().is_ok() {}
 
@@ -516,19 +687,7 @@ fn foreground_loop(shared: Arc<Shared>, rx: std::sync::mpsc::Receiver<bool>) {
         }
 
         // Kolom password lewat UI Automation, di luar hook callback.
-        let password = match &automation {
-            Some(auto) => unsafe {
-                match auto.GetFocusedElement() {
-                    Ok(el) => match el.CurrentIsPassword() {
-                        Ok(b) if b.as_bool() => PasswordState::Password,
-                        Ok(_) => PasswordState::NotPassword,
-                        Err(_) => PasswordState::Undetermined,
-                    },
-                    Err(_) => PasswordState::Undetermined,
-                }
-            },
-            None => PasswordState::Undetermined,
-        };
+        let password = check_password(&automation);
         if password == PasswordState::Undetermined
             && !exe.is_empty()
             && logged_undetermined.insert(exe.clone())
@@ -544,6 +703,21 @@ fn foreground_loop(shared: Arc<Shared>, rx: std::sync::mpsc::Receiver<bool>) {
 
         let blocked = !allowed || password == PasswordState::Password;
         shared.blocked.store(blocked, Ordering::Relaxed);
+        // Status belum pasti di aplikasi yang boleh dikoreksi:
+        // worker memeriksa ulang sebelum koreksi pertama (milestone 2).
+        if password == PasswordState::Undetermined
+            && allowed
+            && (exe != last_exe || last_password != PasswordState::Undetermined)
+        {
+            shared
+                .password_recheck_needed
+                .store(true, Ordering::Relaxed);
+        } else if password != PasswordState::Undetermined {
+            shared
+                .password_recheck_needed
+                .store(false, Ordering::Relaxed);
+        }
+        last_password = password;
         shared.undo_armed.store(false, Ordering::Relaxed);
         queue_input(Input::Reset);
         if exe != last_exe && !allowed && !exe.is_empty() {

@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 /// (lihat docs/RELEASING.md). Hanya tampil di bagian Pembaruan pada
 /// tab Status — pengecualian aturan tanpa-nomor-versi Yukino Glass,
 /// sama seperti FerraTune.
-pub const CURRENT_VERSION: &str = "0.1.0-milestone.1.1";
+pub const CURRENT_VERSION: &str = "0.1.0-milestone.2";
 
 const RELEASES_API: &str = "https://api.github.com/repos/GedeBayu/yukitype/releases?per_page=10";
 const RELEASES_ATOM: &str = "https://github.com/GedeBayu/yukitype/releases.atom";
@@ -74,7 +74,7 @@ impl Release {
     }
 }
 
-/// Bandingkan versi gaya "0.1.0-milestone.1.1": inti numerik dulu,
+/// Bandingkan versi gaya "0.1.0-milestone.2": inti numerik dulu,
 /// rilis polos mengalahkan prerelease inti yang sama, segmen
 /// prerelease dibandingkan numerik bila bisa. Urutan yang harus
 /// benar: milestone.1 < milestone.1.1 < milestone.2 < milestone.10.
@@ -517,6 +517,10 @@ mod tests {
     fn version_ordering() {
         // Urutan milestone yang wajib benar.
         assert_eq!(
+            compare_versions("0.1.0-milestone.2", "0.1.0-milestone.1"),
+            Ordering::Greater
+        );
+        assert_eq!(
             compare_versions("0.1.0-milestone.1.1", "0.1.0-milestone.1"),
             Ordering::Greater
         );
@@ -529,7 +533,7 @@ mod tests {
             Ordering::Greater
         );
         assert_eq!(
-            compare_versions("0.1.0-milestone.1", "0.1.0-milestone.1.1"),
+            compare_versions("0.1.0-milestone.1", "0.1.0-milestone.2"),
             Ordering::Less
         );
         assert_eq!(
@@ -554,11 +558,11 @@ mod tests {
         ]
       },
       {
-        "tag_name": "v0.1.0-milestone.2",
-        "name": "YukiType v0.1.0-milestone.2 — Engine pintar",
+        "tag_name": "v0.1.0-milestone.3",
+        "name": "YukiType v0.1.0-milestone.3 — Engine pintar",
         "body": "Engine pintar.\n- Ranking frekuensi",
         "assets": [
-          {"name": "YukiType-v0.1.0-milestone.2-windows-x64.zip", "browser_download_url": "https://example.invalid/2/zip"},
+          {"name": "YukiType-v0.1.0-milestone.3-windows-x64.zip", "browser_download_url": "https://example.invalid/2/zip"},
           {"name": "YukiType.exe", "browser_download_url": "https://example.invalid/2/YukiType.exe"},
           {"name": "YukiType.exe.sha256", "browser_download_url": "https://example.invalid/2/YukiType.exe.sha256"}
         ]
@@ -576,9 +580,9 @@ mod tests {
         let releases = parse_api_releases(API_FIXTURE.as_bytes()).unwrap();
         assert_eq!(releases.len(), 3);
         // milestone.10 dilewati (tidak ada aset updater), jadi yang
-        // terpilih milestone.2 di atas versi sekarang 1.1.
+        // terpilih milestone.3 di atas versi sekarang 2.
         let update = newest_update(releases, CURRENT_VERSION).unwrap();
-        assert_eq!(update.version(), "0.1.0-milestone.2");
+        assert_eq!(update.version(), "0.1.0-milestone.3");
         assert_eq!(
             update.exe_asset().unwrap().browser_download_url,
             "https://example.invalid/2/YukiType.exe"
@@ -589,15 +593,15 @@ mod tests {
     #[test]
     fn api_fixture_no_update_when_current_is_newest() {
         let releases = parse_api_releases(API_FIXTURE.as_bytes()).unwrap();
-        assert!(newest_update(releases, "0.1.0-milestone.2").is_none());
+        assert!(newest_update(releases, "0.1.0-milestone.3").is_none());
     }
 
     const ATOM_FIXTURE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <entry>
-    <id>tag:github.com,2008:Repository/1/v0.1.0-milestone.2</id>
-    <link type="text/html" href="https://github.com/GedeBayu/yukitype/releases/tag/v0.1.0-milestone.2"/>
-    <title>YukiType v0.1.0-milestone.2 — Engine pintar</title>
+    <id>tag:github.com,2008:Repository/1/v0.1.0-milestone.3</id>
+    <link type="text/html" href="https://github.com/GedeBayu/yukitype/releases/tag/v0.1.0-milestone.3"/>
+    <title>YukiType v0.1.0-milestone.3 — Engine pintar</title>
     <content type="html">&lt;p&gt;Engine pintar.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Ranking frekuensi&lt;/li&gt;&lt;li&gt;Singkatan kustom&lt;/li&gt;&lt;/ul&gt;</content>
   </entry>
   <entry>
@@ -613,15 +617,15 @@ mod tests {
         let releases = parse_atom(ATOM_FIXTURE);
         assert_eq!(releases.len(), 2);
         let update = newest_update(releases, CURRENT_VERSION).unwrap();
-        assert_eq!(update.version(), "0.1.0-milestone.2");
-        assert_eq!(update.name, "YukiType v0.1.0-milestone.2 — Engine pintar");
+        assert_eq!(update.version(), "0.1.0-milestone.3");
+        assert_eq!(update.name, "YukiType v0.1.0-milestone.3 — Engine pintar");
         let body = update.body.as_deref().unwrap();
         assert!(body.contains("Engine pintar."));
         assert!(body.contains("- Ranking frekuensi"));
         assert!(!body.contains('<'));
         assert_eq!(
             update.exe_asset().unwrap().browser_download_url,
-            "https://github.com/GedeBayu/yukitype/releases/download/v0.1.0-milestone.2/YukiType.exe"
+            "https://github.com/GedeBayu/yukitype/releases/download/v0.1.0-milestone.3/YukiType.exe"
         );
         assert!(update.sha_asset().is_some());
     }
@@ -629,7 +633,7 @@ mod tests {
     #[test]
     fn atom_fixture_no_update_at_current_version() {
         let releases = parse_atom(ATOM_FIXTURE);
-        assert!(newest_update(releases, "0.1.0-milestone.2").is_none());
+        assert!(newest_update(releases, "0.1.0-milestone.3").is_none());
     }
 
     #[test]

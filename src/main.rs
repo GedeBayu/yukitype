@@ -16,10 +16,14 @@ fn window_icon() -> Option<egui::IconData> {
 }
 
 fn main() -> eframe::Result<()> {
+    // Start dari autostart Windows (--minimized): langsung ke tray,
+    // jendela tidak ditampilkan. Buka manual tetap menampilkan jendela.
+    let minimized = yukitype::autostart::wants_minimized(std::env::args());
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("YukiType")
         .with_inner_size([860.0, 620.0])
-        .with_min_inner_size([680.0, 480.0]);
+        .with_min_inner_size([680.0, 480.0])
+        .with_visible(!minimized);
     if let Some(icon) = window_icon() {
         viewport = viewport.with_icon(icon);
     }

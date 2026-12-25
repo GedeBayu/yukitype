@@ -1023,9 +1023,21 @@ impl SkipReason {
 pub struct Engine {
     pub id_roots: HashSet<String>,
     pub en_roots: HashSet<String>,
+    /// Frekuensi kata wordfreq (milestone 2): kata -> bucket 0..=600,
+    /// makin kecil makin umum dipakai. Kosong bila unduhan frekuensi
+    /// belum tersedia; engine kembali ke perilaku milestone 1.
+    pub freq: std::collections::HashMap<String, u16>,
     /// true bila kamus unduhan berhasil dimuat; false = hanya kata umum bawaan.
     pub full_dictionary: bool,
 }
+
+/// Selisih bucket minimum agar satu kandidat dianggap dominan
+/// (50 bucket = 0,5 skala Zipf ≈ 3,2x lebih sering dipakai).
+pub const DOMINANCE_MARGIN: i32 = 50;
+/// Skor kandidat tanpa data frekuensi dan bukan kata umum.
+const UNKNOWN_SCORE: i32 = 601;
+/// Skor kata umum bawaan tanpa data frekuensi.
+const COMMON_SCORE: i32 = 320;
 
 impl Engine {
     pub fn fallback() -> Self {
@@ -1037,7 +1049,48 @@ impl Engine {
         Self {
             id_roots,
             en_roots,
+            freq: std::collections::HashMap::new(),
             full_dictionary: full,
+        }
+    }
+
+    pub fn set_frequency(&mut self, freq: std::collections::HashMap<String, u16>) {
+        self.freq = freq;
+    }
+
+    /// Skor ranking kandidat: bucket frekuensi (kecil = umum), kata
+    /// umum bawaan dapat skor menengah, prioritas belajar mengurangi
+    /// skor. None bila tidak ada data sama sekali.
+    fn candidate_score(&self, cand: &str, boosts: &std::collections::HashMap<String, u32>) -> i32 {
+        let base = match self.freq.get(cand) {
+            Some(bucket) => *bucket as i32,
+            None if Self::is_common(cand) => COMMON_SCORE,
+            None => UNKNOWN_SCORE,
+        };
+        let boost = boosts.get(cand).copied().unwrap_or(0).min(20) as i32 * 5;
+        base - boost
+    }
+
+    /// Pilih kandidat dominan dari daftar: skor terbaik harus dikenal
+    /// (bukan UNKNOWN) dan unggul >= DOMINANCE_MARGIN dari pesaing.
+    fn dominant<'a>(
+        &self,
+        candidates: &[&'a String],
+        boosts: &std::collections::HashMap<String, u32>,
+    ) -> Option<&'a String> {
+        let mut scored: Vec<(i32, &String)> = candidates
+            .iter()
+            .map(|c| (self.candidate_score(c, boosts), *c))
+            .collect();
+        scored.sort_by_key(|(s, _)| *s);
+        let (best_score, best) = scored.first()?;
+        if *best_score >= UNKNOWN_SCORE {
+            return None;
+        }
+        match scored.get(1) {
+            None => Some(best),
+            Some((second, _)) if second - best_score >= DOMINANCE_MARGIN => Some(best),
+            _ => None,
         }
     }
 
@@ -1309,6 +1362,16 @@ impl Engine {
     /// Putuskan koreksi untuk satu kata yang baru selesai diketik.
     /// `personal` adalah kamus pribadi + pengecualian pengguna (huruf kecil).
     pub fn decide(&self, word: &str, personal: &HashSet<String>) -> Decision {
+        self.decide_with_boosts(word, personal, &std::collections::HashMap::new())
+    }
+
+    /// Seperti decide, dengan prioritas belajar per kata tujuan.
+    pub fn decide_with_boosts(
+        &self,
+        word: &str,
+        personal: &HashSet<String>,
+        boosts: &std::collections::HashMap<String, u32>,
+    ) -> Decision {
         let chars: Vec<char> = word.chars().collect();
         if chars.len() < 4 {
             return Decision::Skipped(SkipReason::TooShort);
@@ -1343,15 +1406,31 @@ impl Engine {
         candidates.sort();
         candidates.dedup();
         let common: Vec<&String> = candidates.iter().filter(|c| Self::is_common(c)).collect();
+        let all_refs: Vec<&String> = candidates.iter().collect();
 
         let chosen: Option<(String, &'static str)> = if common.len() == 1 {
             Some((common[0].clone(), "kata umum berjarak edit 1"))
         } else if self.is_plausible(&lower) {
-            // Bentuk turunan yang masuk akal dan tidak ada kandidat kata
-            // umum tunggal: jangan sentuh.
-            return Decision::Skipped(SkipReason::ValidWord);
+            // Bentuk turunan yang masuk akal: hanya kandidat kata umum
+            // yang dominan secara frekuensi yang boleh mengalahkannya.
+            match self.dominant(&common, boosts) {
+                Some(c) => Some((c.clone(), "kata umum dominan (frekuensi)")),
+                None => return Decision::Skipped(SkipReason::ValidWord),
+            }
         } else if candidates.len() == 1 {
             Some((candidates[0].clone(), "satu-satunya kandidat valid"))
+        } else if let Some(c) = self.dominant(&all_refs, boosts) {
+            // Milestone 2: typo ambigu dikoreksi bila satu kandidat
+            // jauh lebih umum dipakai daripada pesaingnya.
+            Some((c.clone(), "kandidat dominan (frekuensi)"))
+        } else if chars.len() >= 8 {
+            // Kata panjang tanpa kandidat jarak 1 yang yakin: coba
+            // jarak edit 2 dari kosakata frekuensi + kata umum.
+            match self.distance2_candidate(&lower, boosts) {
+                Some(c) => Some((c, "kandidat dominan jarak edit 2")),
+                None if candidates.is_empty() => return Decision::Skipped(SkipReason::NoCandidate),
+                None => return Decision::Skipped(SkipReason::Ambiguous(candidates.len())),
+            }
         } else if candidates.is_empty() {
             return Decision::Skipped(SkipReason::NoCandidate);
         } else {
@@ -1366,6 +1445,215 @@ impl Engine {
             }
         }
         Decision::Corrected { to, reason }
+    }
+}
+
+impl Engine {
+    /// Kandidat jarak edit 2 untuk kata panjang, dicari dari kosakata
+    /// frekuensi + kata umum (terbatas, hanya saat jarak 1 gagal).
+    /// Wajib dominan secara frekuensi dan bentuknya kanonis.
+    fn distance2_candidate(
+        &self,
+        lower: &str,
+        boosts: &std::collections::HashMap<String, u32>,
+    ) -> Option<String> {
+        if self.freq.is_empty() {
+            return None;
+        }
+        let mut found: Vec<String> = Vec::new();
+        for cand in self.freq.keys() {
+            if cand.len().abs_diff(lower.len()) > 2 || cand == lower {
+                continue;
+            }
+            if !cand.chars().all(|c| c.is_ascii_lowercase()) {
+                continue;
+            }
+            if levenshtein_at_most(lower, cand, 2) == Some(2) && self.is_canonical(cand) {
+                found.push(cand.clone());
+            }
+        }
+        for cand in COMMON {
+            if cand.len().abs_diff(lower.len()) <= 2
+                && levenshtein_at_most(lower, cand, 2) == Some(2)
+                && !found.iter().any(|f| f == cand)
+            {
+                found.push(cand.to_string());
+            }
+        }
+        let refs: Vec<&String> = found.iter().collect();
+        self.dominant(&refs, boosts).cloned()
+    }
+}
+
+/// Jarak Levenshtein dengan batas atas; None bila melebihi batas.
+/// Transposisi dua huruf bersebelahan dihitung 1 (Damerau sederhana
+/// lewat pemeriksaan khusus untuk jarak 2 hasil dua transposisi tidak
+/// ditangani; cukup untuk kandidat dominan).
+pub fn levenshtein_at_most(a: &str, b: &str, max: usize) -> Option<usize> {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.len().abs_diff(b.len()) > max {
+        return None;
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut cur = vec![0usize; b.len() + 1];
+    for i in 1..=a.len() {
+        cur[0] = i;
+        let mut row_min = cur[0];
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
+            row_min = row_min.min(cur[j]);
+        }
+        if row_min > max {
+            return None;
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    let d = prev[b.len()];
+    (d <= max).then_some(d)
+}
+
+/// Parse data frekuensi wordfreq format "cB" (msgpack, sudah
+/// didekompresi gzip oleh pemanggil): array 601 elemen, elemen 0
+/// metadata, elemen i (1..=600) daftar kata di bucket i (makin kecil
+/// makin umum). Mengembalikan kata -> bucket.
+pub fn parse_wordfreq_msgpack(bytes: &[u8]) -> Option<std::collections::HashMap<String, u16>> {
+    let mut pos = 0usize;
+    let top = msgpack_array_len(bytes, &mut pos)?;
+    if top < 2 {
+        return None;
+    }
+    // Lewati metadata (map format/version).
+    msgpack_skip(bytes, &mut pos)?;
+    let mut out = std::collections::HashMap::new();
+    for bucket in 1..top {
+        let n = msgpack_array_len(bytes, &mut pos)?;
+        for _ in 0..n {
+            let word = msgpack_string(bytes, &mut pos)?;
+            if word.len() >= 2 && word.chars().all(|c| c.is_ascii_lowercase()) {
+                out.entry(word).or_insert(bucket as u16);
+            }
+        }
+    }
+    Some(out)
+}
+
+fn msgpack_array_len(bytes: &[u8], pos: &mut usize) -> Option<usize> {
+    let b = *bytes.get(*pos)?;
+    *pos += 1;
+    match b {
+        0x90..=0x9f => Some((b & 0x0f) as usize),
+        0xdc => {
+            let n = u16::from_be_bytes([*bytes.get(*pos)?, *bytes.get(*pos + 1)?]);
+            *pos += 2;
+            Some(n as usize)
+        }
+        0xdd => {
+            let n = u32::from_be_bytes([
+                *bytes.get(*pos)?,
+                *bytes.get(*pos + 1)?,
+                *bytes.get(*pos + 2)?,
+                *bytes.get(*pos + 3)?,
+            ]);
+            *pos += 4;
+            Some(n as usize)
+        }
+        _ => None,
+    }
+}
+
+fn msgpack_string(bytes: &[u8], pos: &mut usize) -> Option<String> {
+    let b = *bytes.get(*pos)?;
+    *pos += 1;
+    let len = match b {
+        0xa0..=0xbf => (b & 0x1f) as usize,
+        0xd9 => {
+            let n = *bytes.get(*pos)? as usize;
+            *pos += 1;
+            n
+        }
+        0xda => {
+            let n = u16::from_be_bytes([*bytes.get(*pos)?, *bytes.get(*pos + 1)?]) as usize;
+            *pos += 2;
+            n
+        }
+        0xdb => {
+            let n = u32::from_be_bytes([
+                *bytes.get(*pos)?,
+                *bytes.get(*pos + 1)?,
+                *bytes.get(*pos + 2)?,
+                *bytes.get(*pos + 3)?,
+            ]) as usize;
+            *pos += 4;
+            n
+        }
+        _ => return None,
+    };
+    let end = pos.checked_add(len)?;
+    let s = std::str::from_utf8(bytes.get(*pos..end)?).ok()?.to_string();
+    *pos = end;
+    Some(s)
+}
+
+/// Lewati satu nilai msgpack (untuk metadata wordfreq).
+fn msgpack_skip(bytes: &[u8], pos: &mut usize) -> Option<()> {
+    let b = *bytes.get(*pos)?;
+    match b {
+        0x00..=0x7f | 0xe0..=0xff => {
+            *pos += 1;
+            Some(())
+        }
+        0x80..=0x8f => {
+            *pos += 1;
+            for _ in 0..(b & 0x0f) {
+                msgpack_skip(bytes, pos)?;
+                msgpack_skip(bytes, pos)?;
+            }
+            Some(())
+        }
+        0x90..=0x9f | 0xdc | 0xdd => {
+            let n = msgpack_array_len(bytes, pos)?;
+            for _ in 0..n {
+                msgpack_skip(bytes, pos)?;
+            }
+            Some(())
+        }
+        0xa0..=0xbf | 0xd9..=0xdb => {
+            msgpack_string(bytes, pos)?;
+            Some(())
+        }
+        0xde => {
+            *pos += 1;
+            let n = u16::from_be_bytes([*bytes.get(*pos)?, *bytes.get(*pos + 1)?]);
+            *pos += 2;
+            for _ in 0..n {
+                msgpack_skip(bytes, pos)?;
+                msgpack_skip(bytes, pos)?;
+            }
+            Some(())
+        }
+        0xcc | 0xd0 => {
+            *pos += 2;
+            Some(())
+        }
+        0xcd | 0xd1 => {
+            *pos += 3;
+            Some(())
+        }
+        0xce | 0xd2 | 0xca => {
+            *pos += 5;
+            Some(())
+        }
+        0xcf | 0xd3 | 0xcb => {
+            *pos += 9;
+            Some(())
+        }
+        0xc0 | 0xc2 | 0xc3 => {
+            *pos += 1;
+            Some(())
+        }
+        _ => None,
     }
 }
 
@@ -1539,6 +1827,79 @@ mod tests {
             corrected(e.decide("mengunakan", &p)).as_deref(),
             Some("menggunakan")
         );
+    }
+
+    #[test]
+    fn frequency_dominant_candidate_wins_ambiguous() {
+        // keta: kandidat kita (bucket 226) vs kota (299) — dominan.
+        let mut e = engine_with(&["kota", "kita"], &[]);
+        e.set_frequency(
+            [("kita".to_string(), 226), ("kota".to_string(), 299)]
+                .into_iter()
+                .collect(),
+        );
+        let p = HashSet::new();
+        assert_eq!(corrected(e.decide("keta", &p)).as_deref(), Some("kita"));
+    }
+
+    #[test]
+    fn frequency_small_margin_still_ambiguous() {
+        let mut e = engine_with(&["kota", "kita"], &[]);
+        e.set_frequency(
+            [("kita".to_string(), 280), ("kota".to_string(), 299)]
+                .into_iter()
+                .collect(),
+        );
+        let p = HashSet::new();
+        assert_eq!(corrected(e.decide("keta", &p)), None);
+    }
+
+    #[test]
+    fn learning_boost_can_tip_ranking() {
+        let mut e = engine_with(&["kota", "kita"], &[]);
+        e.set_frequency(
+            [("kita".to_string(), 280), ("kota".to_string(), 299)]
+                .into_iter()
+                .collect(),
+        );
+        let p = HashSet::new();
+        let boosts = [("kota".to_string(), 20)].into_iter().collect();
+        assert_eq!(
+            corrected(e.decide_with_boosts("keta", &p, &boosts)).as_deref(),
+            Some("kota")
+        );
+    }
+
+    #[test]
+    fn distance2_long_word_dominant() {
+        // "komputerrr" (10) -> komputer jarak 2 (hapus r, r).
+        let mut e = engine_with(&["komputer"], &[]);
+        e.set_frequency([("komputer".to_string(), 350)].into_iter().collect());
+        let p = HashSet::new();
+        assert_eq!(
+            corrected(e.decide("komputerrr", &p)).as_deref(),
+            Some("komputer")
+        );
+        // Tanpa data frekuensi, jarak 2 tidak dipakai.
+        let e2 = engine_with(&["komputer"], &[]);
+        assert_eq!(corrected(e2.decide("komputerrr", &p)), None);
+    }
+
+    #[test]
+    fn parse_wordfreq_buckets() {
+        // Array 4: metadata map, bucket1 [yang], bucket2 [], bucket3 [kota, kita]
+        let bytes: Vec<u8> = vec![
+            0x94, // array 4
+            0x81, 0xa6, b'f', b'o', b'r', b'm', b'a', b't', 0xa2, b'c', b'B', // metadata
+            0x91, 0xa4, b'y', b'a', b'n', b'g', // bucket 1
+            0x90, // bucket 2 kosong
+            0x92, 0xa4, b'k', b'o', b't', b'a', 0xa4, b'k', b'i', b't', b'a', // bucket 3
+        ];
+        let freq = parse_wordfreq_msgpack(&bytes).unwrap();
+        assert_eq!(freq.get("yang"), Some(&1));
+        assert_eq!(freq.get("kota"), Some(&3));
+        assert_eq!(freq.get("kita"), Some(&3));
+        assert_eq!(freq.len(), 3);
     }
 
     #[test]
