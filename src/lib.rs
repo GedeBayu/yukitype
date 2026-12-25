@@ -1,0 +1,12 @@
+//! YukiType — engine auto koreksi system-wide untuk Windows,
+//! Bahasa Indonesia + Inggris. Lihat README.md dan HANDOFF.md.
+
+pub mod app;
+pub mod buffer;
+pub mod dict_fetch;
+pub mod engine;
+pub mod settings;
+pub mod state;
+pub mod theme;
+#[cfg(windows)]
+pub mod win;
