@@ -12,16 +12,32 @@ koreksi mengembalikan kata aslinya dan kata itu tidak dikoreksi lagi.
 
 - Koreksi typo jarak edit 1 (huruf dobel, kurang, kelebihan, tertukar,
   salah huruf) untuk Bahasa Indonesia dan Inggris, kapitalisasi mengikuti
-  pola ketikan (`Mmebuat` → `Membuat`).
+  pola ketikan (`Mmebuat` → `Membuat`). Typo ambigu dikoreksi bila satu
+  kandidat jauh lebih umum dipakai (ranking frekuensi wordfreq); kata
+  panjang juga bisa dikoreksi pada jarak edit 2 bila kandidatnya dominan.
 - Morfologi Indonesia: bentuk turunan yang valid (membuat, menggunakan,
   dikerjakan, kecepatan, pembelajaran) dikenali dan tidak diubah.
 - Undo dengan Backspace tepat setelah koreksi; kata hasil undo masuk
   kamus pribadi/pengecualian dan bisa dihapus lagi dari UI.
 - Kamus pribadi dan aturan per aplikasi, tersimpan permanen antar-update.
+- **Belajar dari kebiasaan** (bisa dimatikan): kata valid yang diketik
+  5 kali masuk kamus pribadi otomatis, kata tujuan koreksi naik
+  prioritasnya. Hanya kata + hitungan yang disimpan lokal, tampil di tab
+  Kamus Pribadi dan bisa dihapus.
+- **Singkatan kustom** buatan pengguna (mis. `mksh` → `makasih`,
+  `otw` → `on the way`), mengembang saat spasi, undo Backspace tetap
+  bekerja. Tidak ada singkatan bawaan.
+- **Kapitalisasi awal kalimat** (default mati, toggle di tab Status),
+  termasuk `i` → `I`.
+- **Statistik koreksi** di tab Status: total, hari ini, undo, kata
+  paling sering dikoreksi, grafik 7 hari; bisa direset.
 - Koreksi mati default di Valorant, terminal/konsol, aplikasi kredensial
   Windows, AutoCAD, dan Revit. Kolom password tidak ditampung sama sekali.
 - Hotkey Ctrl+Alt+Y, ikon tray (tampilkan, aktif/matikan, keluar),
   tombol X menyembunyikan ke tray.
+- **Jalan otomatis saat Windows menyala** (default menyala, toggle di
+  tab Status): start langsung ke tray tanpa jendela; buka manual tetap
+  menampilkan jendela. Tanpa hak admin.
 - Log diagnostik live yang bisa disalin/dibersihkan dan dimatikan.
   Log hanya mencatat kata yang dikoreksi, tidak pernah isi ketikan utuh.
 - Antarmuka Yukino Glass yang ringkas: Status, Kamus Pribadi, Aplikasi, Log.
@@ -42,7 +58,12 @@ Kamus tidak dibundel di repo. Saat pertama jalan, YukiType mengunduh:
   [LibreOffice dictionaries](https://github.com/LibreOffice/dictionaries),
   berasal dari SCOWL (lisensi permisif)
 
-Keduanya disimpan di `%APPDATA%\YukiType\dictionaries` beserta
+Data frekuensi kata untuk ranking kandidat juga diunduh sekali:
+[wordfreq](https://github.com/rspeer/wordfreq) small_id/small_en oleh
+Robyn Speer, data berlisensi CC BY-SA 4.0 (atribusi lengkap di
+`wordfreq-NOTICE.md` yang ikut tersimpan).
+
+Semuanya disimpan di `%APPDATA%\YukiType\dictionaries` beserta
 pemberitahuan lisensinya. Bila unduhan gagal, koreksi tetap jalan dengan
 kata umum bawaan dan statusnya ditampilkan apa adanya di tab Status,
 dengan tombol coba lagi. Koreksi sendiri selalu offline; tidak ada teks
@@ -50,11 +71,15 @@ yang dikirim ke mana pun.
 
 ## Batas kemampuan (jujur)
 
-- Hanya kandidat tunggal yang yakin yang dikoreksi. Typo dengan beberapa
-  kandidat masuk akal dibiarkan; ranking frekuensi adalah milestone 2.
-- Bila status kolom password tidak bisa dipastikan oleh Windows, koreksi
-  tetap jalan, kecuali aplikasi kredensial yang memang mati default.
-  Kejadian ini dicatat sekali per aplikasi di log.
+- Hanya kandidat yang yakin yang dikoreksi: kandidat tunggal, atau satu
+  kandidat yang jauh lebih umum daripada pesaingnya. Typo ambigu dengan
+  selisih frekuensi tipis tetap dibiarkan. Tanpa data frekuensi (unduhan
+  gagal), perilaku kembali seperti milestone 1.
+- Bila status kolom password tidak bisa dipastikan oleh Windows, status
+  itu diperiksa ulang tepat sebelum koreksi pertama di aplikasi tersebut;
+  bila ternyata kolom password, koreksi ditahan. Bila tetap tidak bisa
+  dipastikan, koreksi jalan kecuali aplikasi kredensial yang mati
+  default. Kejadian ini dicatat di log.
 - Aplikasi yang berjalan sebagai administrator tidak bisa dikoreksi
   kecuali YukiType juga dijalankan sebagai administrator; koreksi
   ditahan dan dicatat di log.
@@ -65,10 +90,12 @@ yang dikirim ke mana pun.
 ## Pengaturan
 
 `%APPDATA%\YukiType\settings.json` — status aktif, aturan per aplikasi,
-kamus pribadi, log on/off, cek pembaruan otomatis, dan state buka/tutup
-bagian UI. Pengaturan tidak pernah di-reset diam-diam saat update.
+kamus pribadi, singkatan kustom, data belajar (kata + hitungan),
+statistik, log on/off, kapitalisasi awal kalimat, belajar on/off, cek
+pembaruan otomatis, dan state buka/tutup bagian UI. Pengaturan tidak
+pernah di-reset diam-diam saat update; file versi lama tetap terbaca.
 
 ## Lisensi
 
-Kode: Unlicense (lihat `LICENSE`). Kamus adalah unduhan terpisah dengan
-lisensinya masing-masing, disimpan di samping berkas kamusnya.
+Kode: Unlicense (lihat `LICENSE`). Kamus dan data frekuensi adalah unduhan terpisah dengan
+lisensinya masing-masing, disimpan di samping berkasnya.

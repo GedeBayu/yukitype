@@ -27,18 +27,26 @@ berikutnya dimulai. Daftar tertunda milestone berjalan ditutup dulu.
 - Updater dimajukan dari milestone 3 atas permintaan pemilik supaya
   update berikutnya tidak perlu unduh manual dari GitHub.
 
-## Milestone 2 — engine pintar
+## Milestone 2 — engine pintar (selesai dibangun)
 
-- Ranking kandidat memakai frekuensi kata (typo ambigu yang sekarang
-  dibiarkan bisa dikoreksi bila satu kandidat jauh lebih umum).
-- Belajar dari undo dan dari kata yang sering diketik pengguna
-  (kamus pribadi otomatis, tetap lokal dan bisa dihapus).
-- Singkatan kustom (mis. `mksh` → `makasih`) yang diatur pengguna.
-- Kapitalisasi awal kalimat.
-- Statistik koreksi (jumlah, kata tersering dikoreksi) di tab Status.
+- Ranking kandidat memakai frekuensi kata wordfreq (typo ambigu
+  dikoreksi bila satu kandidat dominan, selisih >= 50 bucket Zipf;
+  jarak edit 2 untuk kata >= 8 huruf dengan syarat sama). Data
+  frekuensi diunduh sekali, CC BY-SA 4.0, atribusi tersimpan.
+- Belajar dari undo dan kata valid yang diketik 5 kali (kamus pribadi
+  otomatis, lokal, bisa dihapus/dimatikan); prioritas kata tujuan.
+- Singkatan kustom pengguna (multi-kata, validasi beralasan).
+- Kapitalisasi awal kalimat + i → I (default mati).
+- Statistik koreksi di tab Status (total/hari ini/undo/tersering,
+  grafik 7 hari, reset).
+- Jam log lokal, alasan skip tercatat tanpa kata, pemeriksaan ulang
+  kolom password sebelum koreksi pertama di aplikasi yang statusnya
+  belum pasti.
+- Jalan otomatis saat Windows menyala (default menyala, toggle di
+  Status, start ke tray; dimajukan dari milestone 3 atas permintaan
+  pemilik).
 
 ## Milestone 3 — harian
 
-- Jalan otomatis saat Windows menyala (bisa dimatikan).
 - Installer per-pengguna.
 - Aturan per aplikasi yang lebih halus bila dibutuhkan dari hasil tes.

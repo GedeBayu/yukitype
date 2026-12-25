@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.1.0-milestone.2
+
+- Engine pintar: ranking kandidat memakai frekuensi kata wordfreq
+  (Indonesia + Inggris, data CC BY-SA 4.0 diunduh sekali dan disimpan
+  terpisah beserta atribusinya). Typo ambigu dikoreksi bila satu
+  kandidat dominan; kata panjang (>= 8 huruf) bisa dikoreksi jarak
+  edit 2 dengan syarat yang sama. Tanpa data frekuensi, perilaku
+  kembali seperti milestone 1.
+- Belajar dari kebiasaan (default menyala, bisa dimatikan): kata valid
+  yang diketik 5 kali masuk kamus pribadi otomatis, kata tujuan
+  koreksi naik prioritasnya. Data belajar tampil di tab Kamus Pribadi,
+  bisa dihapus per kata atau semua.
+- Singkatan kustom pengguna (multi-kata boleh), mengembang saat spasi,
+  undo Backspace mengembalikan singkatannya. Validasi input menampilkan
+  alasan penolakan di UI dan log.
+- Kapitalisasi awal kalimat + i → I (default mati, toggle di Status).
+- Statistik koreksi di tab Status: total, hari ini, undo, kata paling
+  sering dikoreksi, grafik 7 hari, tombol reset.
+- Jalan otomatis saat Windows menyala (default menyala, toggle di
+  Status, start langsung ke tray; dimajukan dari milestone 3).
+- Jam log memakai jam lokal laptop, bukan UTC. Alasan kata dilewati
+  dicatat di log tanpa katanya. Status kolom password yang belum pasti
+  diperiksa ulang sebelum koreksi pertama di aplikasi tersebut.
+- Pengaturan milestone 1/1.1 tetap terbaca dan utuh.
+
 ## v0.1.0-milestone.1.1
 
 - Updater dalam aplikasi dua klik di tab Status: "Periksa pembaruan"

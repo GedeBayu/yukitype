@@ -4,12 +4,14 @@ Untuk agen/pengembang berikutnya. Baca ini sebelum mengubah apa pun.
 
 ## Status
 
-Milestone 1 diterbitkan (prerelease v0.1.0-milestone.1). Milestone 1.1
-(updater dua klik, dimajukan dari milestone 3 atas permintaan pemilik)
-selesai dibangun dan dipaketkan; publikasi oleh agen induk. Berikutnya
-milestone 2 (lihat ROADMAP.md), setelah pemilik menguji di laptop
-Windows-nya. Tes updater sungguhan (tukar exe + buka ulang) baru bisa
-terbukti saat update dari 1.1 ke milestone berikutnya.
+Milestone 1 dan 1.1 diterbitkan dan terverifikasi di laptop pemilik
+(koreksi mmebuat→membuat dan sofware→software tercatat di log, kamus
+ID 45.788/EN 48.213 terunduh, cek updater jalan). Milestone 2 (engine
+pintar) selesai dibangun dan dipaketkan; publikasi oleh agen induk.
+Update dari 1.1 ke milestone 2 adalah tes updater sungguhan pertama
+(tukar exe + buka ulang). Autostart dimajukan ke milestone 2 atas
+permintaan pemilik. Berikutnya milestone 3 (installer saja), setelah
+pemilik menguji milestone 2.
 
 ## Arsitektur
 
@@ -20,8 +22,15 @@ terbukti saat update dari 1.1 ke milestone berikutnya.
 - `src/settings.rs` — pengaturan JSON di `%APPDATA%\YukiType`, default
   aplikasi mati, tulis atomik (tmp + rename).
 - `src/state.rs` — state bersama UI/hook/worker/tray + log live.
-- `src/dict_fetch.rs` — unduh/muat kamus hunspell + lisensi, fallback
-  kata umum bawaan. URL terverifikasi HTTP 200 pada 2026-12-26.
+- `src/smart.rs` — pipeline keputusan murni milestone 2: singkatan
+  kustom -> kapitalisasi awal kalimat -> koreksi engine.
+- `src/autostart.rs` — nilai Run HKCU "YukiType" -> exe saat ini +
+  `--minimized` (start Windows ke tray, buka manual tampil jendela);
+  disegarkan tiap start, dihapus bila toggle mati. Default menyala.
+- `src/dict_fetch.rs` — unduh/muat kamus hunspell + data frekuensi
+  wordfreq (msgpack.gz, parse manual di engine.rs) + lisensi/atribusi,
+  fallback kata umum bawaan. URL terverifikasi HTTP 200 pada
+  2026-12-26; frekuensi gabungan terparse 50.491 kata.
 - `src/win.rs` — khusus Windows: hook `WH_KEYBOARD_LL` + `WH_MOUSE_LL`,
   worker koreksi (SendInput Unicode), deteksi aplikasi depan + kolom
   password (UI Automation `CurrentIsPassword`, di thread sendiri, tidak
@@ -38,9 +47,12 @@ terbukti saat update dari 1.1 ke milestone berikutnya.
 
 ## Keputusan penting (jangan dibalik tanpa alasan)
 
-1. **Konservatif di atas segalanya.** Hanya satu kandidat valid berjarak
-   edit 1, atau tepat satu kandidat kata umum bawaan. Ambigu = tidak
-   dikoreksi. Ranking frekuensi penuh = milestone 2.
+1. **Konservatif di atas segalanya.** Kandidat tunggal, satu kandidat
+   kata umum, atau satu kandidat dominan secara frekuensi (selisih
+   >= 50 bucket wordfreq, skor terbaik harus dikenal). Ambigu dengan
+   selisih tipis = tidak dikoreksi. Jarak edit 2 hanya kata >= 8
+   huruf, dari kosakata frekuensi + kata umum, wajib dominan. Tanpa
+   data frekuensi perilaku = milestone 1.
 2. **Morfologi Indonesia wajib.** Kamus hunspell-id berisi kata dasar +
    flag; `membuat` tidak ada di kamus (dasarnya `buat`). Tanpa pemeriksa
    imbuhan dengan asimilasi nasal, kata turunan valid akan "dikoreksi"
@@ -67,8 +79,17 @@ terbukti saat update dari 1.1 ke milestone berikutnya.
    Lisensi disimpan di samping kamus. Fallback kata umum bawaan harus
    tetap mengoreksi `mmebuat` dan `sofware`.
 10. **Log hanya kata terkoreksi**, tidak pernah isi ketikan utuh. Alasan
-    skip per kata hanya bila env `YUKITYPE_DEBUG_LOG` diset, dan itu pun
-    hanya alasannya, tanpa katanya.
+    skip dicatat tanpa katanya (kecuali rutin valid/slang/terlalu
+    pendek supaya log tidak banjir). Jam log = jam lokal laptop
+    (GetLocalTime di Windows).
+13. **Belajar hanya kata + hitungan.** Kata valid 5x -> kamus pribadi;
+    prioritas kata tujuan koreksi. Tampil di Kamus Pribadi, bisa
+    dihapus/dimatikan. Undo singkatan/kapitalisasi tidak masuk
+    pengecualian; hanya undo koreksi typo.
+14. **Pemeriksaan ulang password.** Status UIA tidak pasti di aplikasi
+    yang boleh dikoreksi -> worker meminta thread foreground memeriksa
+    ulang sebelum penggantian pertama; ternyata password = tahan +
+    blokir + log. Masih tidak pasti = jalan + log (keputusan lama).
 11. Pengaturan tidak pernah di-reset diam-diam; semua field serde
     default. Reset aturan aplikasi = kembali ke default bawaan.
 12. **Updater tidak pernah diam-diam.** Unduh/pasang hanya setelah klik
@@ -78,14 +99,13 @@ terbukti saat update dari 1.1 ke milestone berikutnya.
 
 ## Batas yang diketahui
 
-- Status kolom password yang tidak bisa dipastikan (UI Automation
-  gagal): koreksi tetap jalan kecuali aplikasi kredensial; dicatat
-  sekali per aplikasi di log dan ditampilkan di tab Status.
+- Status kolom password yang tetap tidak bisa dipastikan setelah
+  pemeriksaan ulang: koreksi tetap jalan kecuali aplikasi kredensial;
+  dicatat di log dan ditampilkan di tab Status.
 - Aplikasi elevated: koreksi ditahan bila YukiType tidak elevated
   (UIPI menolak SendInput); dicatat di log.
 - Dead key: buffer ditahan sampai spasi supaya huruf beraksen hasil
   komposisi tidak merusak token.
-- Timestamp log memakai UTC (tanpa crate zona waktu); urut dan jujur.
 - Perilaku di tiap aplikasi Windows tidak bisa diuji dari Linux; tes
   perangkat pemilik adalah gerbang milestone berikutnya.
 

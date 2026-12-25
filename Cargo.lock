@@ -3521,6 +3521,7 @@ dependencies = [
  "dirs",
  "eframe",
  "egui",
+ "flate2",
  "image",
  "rustls",
  "serde",
