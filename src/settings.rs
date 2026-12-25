@@ -36,6 +36,9 @@ pub struct Settings {
     /// Kamus pribadi + pengecualian hasil undo (huruf kecil, terurut).
     pub personal_words: Vec<String>,
     /// State buka/tutup bagian yang bisa dilipat di UI.
+    /// Periksa pembaruan otomatis saat aplikasi dibuka (milestone
+    /// 1.1; file milestone 1 tanpa field ini terbaca menyala).
+    pub auto_update_check: bool,
     pub log_expanded: bool,
     pub personal_expanded: bool,
     pub apps_expanded: bool,
@@ -52,6 +55,7 @@ impl Default for Settings {
                 .map(|a| (a.to_string(), false))
                 .collect(),
             personal_words: Vec::new(),
+            auto_update_check: true,
             log_expanded: false,
             personal_expanded: false,
             apps_expanded: false,
@@ -143,6 +147,7 @@ mod tests {
     fn settings_round_trip() {
         let mut s = Settings {
             enabled: false,
+            auto_update_check: false,
             log_expanded: true,
             ..Settings::default()
         };
@@ -154,6 +159,7 @@ mod tests {
         assert!(!back.app_enabled("discord.exe"));
         assert_eq!(back.personal_words, vec!["mmebuat".to_string()]);
         assert!(back.log_expanded);
+        assert!(!back.auto_update_check);
     }
 
     #[test]
@@ -163,6 +169,25 @@ mod tests {
         assert!(!back.enabled);
         assert!(back.log_enabled);
         assert!(!back.app_enabled("valorant.exe"));
+    }
+
+    #[test]
+    fn milestone1_settings_file_loads_with_auto_update_on() {
+        // Bentuk persis file milestone 1 (tanpa auto_update_check):
+        // semua nilai pengguna utuh, cek otomatis menyala.
+        let back: Settings = serde_json::from_str(
+            r#"{"enabled":true,"log_enabled":false,
+                "app_rules":{"valorant.exe":false,"discord.exe":false},
+                "personal_words":["mmebuat"],
+                "log_expanded":true,"personal_expanded":false,
+                "apps_expanded":true,"tab":2}"#,
+        )
+        .unwrap();
+        assert!(back.auto_update_check);
+        assert!(!back.log_enabled);
+        assert!(!back.app_enabled("discord.exe"));
+        assert_eq!(back.personal_words, vec!["mmebuat".to_string()]);
+        assert_eq!(back.tab, 2);
     }
 
     #[test]

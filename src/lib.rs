@@ -8,5 +8,6 @@ pub mod engine;
 pub mod settings;
 pub mod state;
 pub mod theme;
+pub mod updater;
 #[cfg(windows)]
 pub mod win;

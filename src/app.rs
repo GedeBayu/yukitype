@@ -1,15 +1,20 @@
 //! Antarmuka YukiType: tema Yukino Glass, layout ringkas, empat tab
-//! (Status, Kamus Pribadi, Aplikasi, Log). Tanpa nomor versi dan tanpa
-//! sebutan teknologi di UI. Daftar/log panjang bisa dilipat, tertutup
-//! secara default, dan state-nya diingat.
+//! (Status, Kamus Pribadi, Aplikasi, Log). Tanpa sebutan teknologi di
+//! UI; nomor versi hanya tampil di bagian Pembaruan tab Status
+//! (pengecualian yang disetujui pemilik, sama seperti FerraTune).
+//! Daftar/log panjang bisa dilipat, tertutup secara default, dan
+//! state-nya diingat.
 
 use crate::dict_fetch;
 use crate::settings::{Settings, DEFAULT_OFF_APPS};
 use crate::state::{DictStatus, PasswordState, Shared};
 use crate::theme;
+use crate::updater::{self, Release, UpdateEvent};
 use eframe::egui;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 const TABS: [&str; 4] = ["Status", "Kamus Pribadi", "Aplikasi", "Log"];
 
@@ -17,6 +22,16 @@ pub struct YukiTypeApp {
     shared: Arc<Shared>,
     new_personal: String,
     new_app: String,
+    // Updater (milestone 1.1): dua klik, log live, worker thread.
+    update_rx: Option<Receiver<UpdateEvent>>,
+    checking_update: bool,
+    installing_update: bool,
+    update_available: Option<Release>,
+    update_status: Option<String>,
+    update_log: Vec<String>,
+    update_progress: Option<(u64, Option<u64>)>,
+    notes_expanded: bool,
+    last_update_check: Option<Instant>,
     #[cfg(windows)]
     tray: Option<crate::win::Tray>,
 }
@@ -39,12 +54,174 @@ impl YukiTypeApp {
             *shared.hook_status.lock().unwrap() =
                 "Pemantauan ketikan: tidak tersedia di sistem ini".into();
         }
-        Self {
+        let mut app = Self {
             shared,
             new_personal: String::new(),
             new_app: String::new(),
+            update_rx: None,
+            checking_update: false,
+            installing_update: false,
+            update_available: None,
+            update_status: None,
+            update_log: Vec::new(),
+            update_progress: None,
+            notes_expanded: false,
+            last_update_check: None,
             #[cfg(windows)]
             tray,
+        };
+        if updater::cleanup_old_exe() {
+            app.update_log_line("Exe versi lama sisa pembaruan dibersihkan.".into());
+        }
+        if app.shared.settings.lock().unwrap().auto_update_check {
+            app.start_update_check(&cc.egui_ctx, true);
+        }
+        app
+    }
+
+    /// Baris log pembaruan: tampil di bagian Pembaruan sekaligus
+    /// masuk log diagnostik utama.
+    fn update_log_line(&mut self, message: String) {
+        self.shared.log(&message);
+        self.update_log
+            .push(format!("[{}] {message}", crate::state::timestamp_hms()));
+        while self.update_log.len() > 300 {
+            self.update_log.remove(0);
+        }
+    }
+
+    /// Klik pertama: periksa pembaruan di worker thread. Hasil cek
+    /// yang masih segar (<1 menit) dipakai ulang supaya klik beruntun
+    /// tidak membakar kuota API GitHub.
+    fn start_update_check(&mut self, ctx: &egui::Context, automatic: bool) {
+        if self.checking_update || self.installing_update {
+            return;
+        }
+        if !automatic {
+            if let Some(last) = self.last_update_check {
+                if last.elapsed() < Duration::from_secs(60) {
+                    self.update_log_line(
+                        "Hasil pemeriksaan terakhir masih segar (kurang dari 1 menit), \
+                         memakai hasil tersimpan."
+                            .into(),
+                    );
+                    return;
+                }
+            }
+        }
+        self.checking_update = true;
+        if automatic {
+            self.update_log_line("Memeriksa pembaruan otomatis saat aplikasi dibuka…".into());
+        }
+        let (tx, rx) = mpsc::channel::<UpdateEvent>();
+        self.update_rx = Some(rx);
+        let ctx = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("yukitype-update-check".into())
+            .spawn(move || {
+                let result = updater::check_for_update(&tx);
+                let _ = tx.send(UpdateEvent::CheckDone(result));
+                ctx.request_repaint();
+            });
+        if let Err(e) = spawned {
+            self.checking_update = false;
+            self.update_status = Some(format!("Gagal memulai pemeriksaan: {e}"));
+            self.update_log_line(format!("Gagal memulai pemeriksaan pembaruan: {e}"));
+        }
+    }
+
+    /// Klik kedua: unduh dan pasang di worker thread. Tidak ada
+    /// unduhan sebelum klik ini.
+    fn start_update_install(&mut self, ctx: &egui::Context) {
+        let Some(release) = self.update_available.clone() else {
+            return;
+        };
+        if self.installing_update || self.checking_update {
+            return;
+        }
+        self.installing_update = true;
+        self.update_progress = None;
+        self.update_log_line(format!(
+            "Pengguna menekan \"Unduh dan pasang\" untuk versi {}.",
+            release.version()
+        ));
+        let (tx, rx) = mpsc::channel::<UpdateEvent>();
+        self.update_rx = Some(rx);
+        let ctx = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("yukitype-update-install".into())
+            .spawn(move || {
+                let result = updater::download_and_install(&release, &tx);
+                let _ = tx.send(UpdateEvent::InstallDone(result));
+                ctx.request_repaint();
+            });
+        if let Err(e) = spawned {
+            self.installing_update = false;
+            self.update_status = Some(format!("Gagal memulai pemasangan: {e}"));
+            self.update_log_line(format!("Gagal memulai pemasangan pembaruan: {e}"));
+        }
+    }
+
+    fn drain_update_events(&mut self) {
+        let Some(rx) = self.update_rx.take() else {
+            return;
+        };
+        let mut keep_rx = true;
+        while let Ok(event) = rx.try_recv() {
+            match event {
+                UpdateEvent::Log(message) => self.update_log_line(message),
+                UpdateEvent::Progress { downloaded, total } => {
+                    self.update_progress = Some((downloaded, total));
+                }
+                UpdateEvent::CheckDone(result) => {
+                    self.checking_update = false;
+                    keep_rx = false;
+                    match result {
+                        Ok(Some(release)) => {
+                            self.last_update_check = Some(Instant::now());
+                            self.update_status =
+                                Some(format!("Pembaruan tersedia: {}", release.name));
+                            self.update_available = Some(release);
+                            self.notes_expanded = false;
+                        }
+                        Ok(None) => {
+                            self.last_update_check = Some(Instant::now());
+                            self.update_status = Some(format!(
+                                "Sudah versi terbaru ({})",
+                                updater::CURRENT_VERSION
+                            ));
+                            self.update_available = None;
+                        }
+                        Err(e) => {
+                            self.update_status = Some(format!("Gagal memeriksa pembaruan: {e}"));
+                            self.update_log_line(format!("Pemeriksaan pembaruan gagal: {e}"));
+                        }
+                    }
+                }
+                UpdateEvent::InstallDone(result) => {
+                    self.installing_update = false;
+                    self.update_progress = None;
+                    keep_rx = false;
+                    match result {
+                        Ok(()) => {
+                            // Instance baru sudah dibuka updater;
+                            // simpan pengaturan lalu keluar. Data di
+                            // %APPDATA% tidak disentuh updater.
+                            self.save_settings();
+                            self.update_log_line(
+                                "Menutup versi lama; YukiType versi baru sudah berjalan.".into(),
+                            );
+                            std::process::exit(0);
+                        }
+                        Err(e) => {
+                            self.update_status = Some(format!("Pembaruan gagal: {e}"));
+                        }
+                    }
+                }
+            }
+        }
+        if keep_rx {
+            self.update_rx = Some(rx);
         }
     }
 
@@ -224,6 +401,8 @@ impl YukiTypeApp {
                 ui.end_row();
             });
         ui.add_space(8.0);
+        self.update_section(ui);
+        ui.add_space(8.0);
         let full_w = (ui.available_width() - 34.0).max(300.0);
         Self::card(ui, full_w, |ui| {
             ui.label(egui::RichText::new("Batas kemampuan, apa adanya").strong());
@@ -235,6 +414,171 @@ impl YukiTypeApp {
                  aplikasi kredensial. Aplikasi yang berjalan sebagai administrator tidak \
                  bisa dikoreksi kecuali YukiType juga dijalankan sebagai administrator.",
             );
+        });
+    }
+
+    /// Bagian Pembaruan: dua klik — Periksa pembaruan, lalu Unduh
+    /// dan pasang — lengkap catatan rilis dan log pembaruan live.
+    /// Nomor versi hanya tampil di bagian ini.
+    fn update_section(&mut self, ui: &mut egui::Ui) {
+        let full_w = (ui.available_width() - 34.0).max(300.0);
+        Self::card(ui, full_w, |ui| {
+            ui.label(egui::RichText::new("Pembaruan").strong());
+            ui.label(
+                egui::RichText::new(format!("Versi saat ini: {}", updater::CURRENT_VERSION))
+                    .small()
+                    .color(theme::TEXT_DIM),
+            );
+            let mut auto = self.shared.settings.lock().unwrap().auto_update_check;
+            if ui
+                .checkbox(&mut auto, "Periksa pembaruan otomatis saat aplikasi dibuka")
+                .changed()
+            {
+                self.shared.settings.lock().unwrap().auto_update_check = auto;
+                self.save_settings();
+                self.update_log_line(format!(
+                    "Periksa pembaruan otomatis saat dibuka: {}.",
+                    if auto { "menyala" } else { "mati" }
+                ));
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                // Klik pertama.
+                let check_enabled = !self.checking_update && !self.installing_update;
+                if ui
+                    .add_enabled(check_enabled, egui::Button::new("Periksa pembaruan"))
+                    .clicked()
+                {
+                    let ctx = ui.ctx().clone();
+                    self.start_update_check(&ctx, false);
+                }
+                // Klik kedua: hanya aktif bila ada versi lebih baru.
+                let install_enabled = self.update_available.is_some()
+                    && !self.installing_update
+                    && !self.checking_update;
+                if ui
+                    .add_enabled(install_enabled, egui::Button::new("Unduh dan pasang"))
+                    .clicked()
+                {
+                    let ctx = ui.ctx().clone();
+                    self.start_update_install(&ctx);
+                }
+                if self.checking_update {
+                    ui.add(egui::Spinner::new().size(16.0));
+                    ui.label(egui::RichText::new("Memeriksa…").color(theme::TEXT_DIM));
+                } else if self.installing_update {
+                    ui.add(egui::Spinner::new().size(16.0));
+                    ui.label(egui::RichText::new("Mengunduh dan memasang…").color(theme::TEXT_DIM));
+                }
+            });
+            if let Some((downloaded, total)) = self.update_progress {
+                let (fraction, text) = match total {
+                    Some(total) if total > 0 => (
+                        downloaded as f32 / total as f32,
+                        format!(
+                            "{:.2} / {:.2} MB",
+                            downloaded as f64 / 1_048_576.0,
+                            total as f64 / 1_048_576.0
+                        ),
+                    ),
+                    _ => (0.0, format!("{:.2} MB", downloaded as f64 / 1_048_576.0)),
+                };
+                ui.add(
+                    egui::ProgressBar::new(fraction)
+                        .desired_width(full_w - 8.0)
+                        .text(text),
+                );
+            }
+            if let Some(status) = &self.update_status {
+                ui.label(egui::RichText::new(status).color(theme::ACCENT));
+            }
+            if let Some(release) = self.update_available.clone() {
+                if let Some(body) = release.body.as_deref().filter(|b| !b.trim().is_empty()) {
+                    let label = if self.notes_expanded {
+                        "–  Sembunyikan catatan rilis"
+                    } else {
+                        "+  Catatan rilis"
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(label).small().color(theme::TEXT_DIM),
+                            )
+                            .fill(egui::Color32::TRANSPARENT)
+                            .stroke(egui::Stroke::NONE),
+                        )
+                        .clicked()
+                    {
+                        self.notes_expanded = !self.notes_expanded;
+                    }
+                    if self.notes_expanded {
+                        egui::ScrollArea::vertical()
+                            .id_salt("release-notes-scroll")
+                            .max_height(180.0)
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(body).small().color(theme::TEXT_DIM),
+                                    )
+                                    .selectable(true),
+                                );
+                            });
+                    }
+                }
+            }
+            ui.label(
+                egui::RichText::new(
+                    "Unduhan diverifikasi SHA-256 sebelum dipasang. \
+                     Tidak ada pembaruan diam-diam.",
+                )
+                .small()
+                .color(theme::TEXT_DIM),
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Log pembaruan").strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Bersihkan").clicked() {
+                        self.update_log.clear();
+                        self.update_log_line("Log pembaruan dibersihkan.".to_string());
+                    }
+                    if ui.button("Salin log").clicked() {
+                        let text = self.update_log.join("\n");
+                        #[cfg(windows)]
+                        {
+                            if !crate::win::copy_to_clipboard(&text) {
+                                ui.ctx().copy_text(text);
+                            }
+                        }
+                        #[cfg(not(windows))]
+                        ui.ctx().copy_text(text);
+                    }
+                });
+            });
+            egui::ScrollArea::vertical()
+                .id_salt("update-log-scroll")
+                .max_height(170.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    if self.update_log.is_empty() {
+                        ui.label(
+                            egui::RichText::new("Belum ada catatan pembaruan.")
+                                .small()
+                                .color(theme::TEXT_DIM),
+                        );
+                    }
+                    for line in &self.update_log {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(line)
+                                    .monospace()
+                                    .small()
+                                    .color(theme::TEXT_DIM),
+                            )
+                            .selectable(true),
+                        );
+                    }
+                });
         });
     }
 
@@ -464,6 +808,7 @@ impl YukiTypeApp {
 
 impl eframe::App for YukiTypeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.drain_update_events();
         let ctx = ui.ctx().clone();
         // Log/status live tanpa membakar CPU.
         ctx.request_repaint_after(std::time::Duration::from_millis(500));

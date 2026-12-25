@@ -151,7 +151,7 @@ impl Shared {
     }
 }
 
-fn timestamp_hms() -> String {
+pub fn timestamp_hms() -> String {
     // Jam lokal sederhana dari UNIX epoch + offset zona tidak tersedia
     // tanpa crate tambahan; pakai waktu UTC agar tetap jujur dan urut.
     let secs = std::time::SystemTime::now()
