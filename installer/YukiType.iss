@@ -11,7 +11,7 @@
 ; Kompilasi lokal (exe rilis ada di ..\dist\YukiType.exe):
 ;   ISCC.exe installer\YukiType.iss
 ; CI GitHub mengompilasi dari target\release dan menimpa versi:
-;   ISCC.exe /DMyAppVersion=0.1.0-milestone.3 ^
+;   ISCC.exe /DMyAppVersion=0.1.0-milestone.3.1 ^
 ;            /DMyAppExe=<path absolut YukiType.exe> installer\YukiType.iss
 ;
 ; Bahasa: Inno Setup bawaan tidak menyediakan bahasa Indonesia,
@@ -19,7 +19,7 @@
 ; Indonesia untuk tugas, entri jalan, dan pertanyaan hapus data.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0-milestone.3"
+  #define MyAppVersion "0.1.0-milestone.3.1"
 #endif
 #ifndef MyAppExe
   #define MyAppExe "..\dist\YukiType.exe"
