@@ -58,6 +58,19 @@ berikutnya dimulai. Daftar tertunda milestone berjalan ditutup dulu.
 - Skrip di `installer/YukiType.iss`; CI Windows mengompilasinya tiap
   push dan mengunggah Setup + SHA-256 ke rilis pada push tag v*.
 
+## Milestone 3.1 — layout grid padat responsif (selesai dibangun)
+
+- Pilihan A pemilik dari tiga gambaran desain setelah screenshot
+  layar penuh menunjukkan kartu Kamus Pribadi/Log hanya memakai
+  separuh kiri, data belajar satu kolom, kartu Status renggang.
+- Tab tetap di atas; kartu lebar penuh, berkolom banyak saat lebar
+  (Status 3 kartu sejajar + Statistik/Pembaruan berdampingan,
+  Kamus Pribadi dua kolom dengan data belajar grid multi-kolom,
+  Aplikasi grid multi-kolom, Log selebar penuh), menyusut bertahap
+  jadi satu kolom saat sempit. Hanya layout, tanpa perubahan
+  perilaku/format pengaturan. Screenshot tiap tab lebar + sempit di
+  `docs/layout-3.1/`.
+
 ## Berikutnya — kunci v0.1.0
 
 - Setelah tes perangkat milestone 3 lolos (instal tanpa prompt admin,

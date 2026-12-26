@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.1.0-milestone.3.1
+
+- Layout grid padat responsif (pilihan A pemilik dari tiga gambaran
+  desain): tab tetap di atas, kartu memakai lebar penuh jendela.
+  Status: tiga kartu sejajar di layar lebar (Status koreksi termasuk
+  jumlah kata kamus, Aplikasi depan, Pemantauan dengan empat toggle
+  grid 2x2), Statistik + Pembaruan berdampingan, Batas kemampuan
+  selebar penuh. Kamus Pribadi dua kolom (kiri kamus + singkatan,
+  kanan data belajar grid multi-kolom). Aplikasi: aturan grid
+  multi-kolom selebar penuh, nama exe panjang dipotong dengan hover
+  nama penuh. Log selebar penuh. Jendela sempit menyusut bertahap
+  jadi satu kolom tanpa teks kepotong/tumpang tindih; header + tab
+  tetap di atas area scroll. Hanya layout: perilaku koreksi,
+  belajar, singkatan, statistik, autostart, satu instance, updater,
+  tray, hotkey, dan format pengaturan tidak berubah.
+
 ## v0.1.0-milestone.3
 
 - Installer Inno Setup per-pengguna (`YukiType-Setup-v0.1.0-milestone.3.exe`):

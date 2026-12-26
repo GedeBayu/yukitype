@@ -10,10 +10,13 @@ singkatan mksh, kamus ID 45.788/EN 48.213 + frekuensi 50.491 kata
 terunduh, update 1.1→2 dua klik tukar exe + buka ulang terbukti,
 autostart terdaftar ke exe di Downloads dengan --minimized,
 kapitalisasi awal kalimat dinyalakan pemilik). Milestone 3
-(installer per-pengguna + satu instance) selesai dibangun dan
+(installer per-pengguna + satu instance) terbit dan berjalan di
+laptop pemilik lewat updater (autostart masih menunjuk exe
+Downloads; tes instal dari Setup belum dilakukan). Milestone 3.1
+(layout grid padat responsif pilihan A) selesai dibangun dan
 dipaketkan; publikasi oleh agen induk. Berikutnya: tes perangkat
-milestone 3 (instal/autostart folder baru/uninstall simpan data),
-lalu kunci v0.1.0 penuh.
+3.1 + instal dari Setup (autostart folder baru/uninstall simpan
+data), lalu kunci v0.1.0 penuh.
 
 ## Arsitektur
 
@@ -55,6 +58,11 @@ lalu kunci v0.1.0 penuh.
   rilis; versi hanya tampil di bagian Pembaruan tab Status.
 - `src/app.rs` + `src/theme.rs` — UI egui Yukino Glass, termasuk bagian
   Pembaruan (dua tombol, progres, catatan rilis lipat, log live).
+  Layout grid padat responsif (3.1): lebar kartu eksplisit per baris
+  (`card`/`row_widths`/`cols_for` di app.rs), tab di atas, header +
+  tab beku di atas area scroll, daftar entri grid multi-kolom dengan
+  sel terkunci dan label dipotong + hover. Screenshot verifikasi
+  tiap tab 1920x1080 + 900x700 di `docs/layout-3.1/`.
 - `tests/dictionary_battery.rs` — baterai uji kamus asli (ignored,
   butuh env `YUKITYPE_ID_DIC`/`YUKITYPE_EN_DIC`).
 
