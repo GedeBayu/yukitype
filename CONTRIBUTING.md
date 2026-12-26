@@ -27,3 +27,8 @@ Terima kasih sudah mau membantu. Beberapa aturan main:
    `#7FD4FF`, tanpa aksen hijau, layout ringkas, tanpa nomor versi atau
    sebutan teknologi di UI, daftar/log panjang bisa dilipat dan tertutup
    secara default.
+8. Installer Inno Setup ada di `installer/YukiType.iss` (per-pengguna,
+   tanpa admin; jangan ubah ke Program Files — updater harus bisa
+   menukar exe). Nama mutex di skrip harus sama dengan `MUTEX_NAME` di
+   `src/single_instance.rs`. CI Windows mengompilasinya tiap push dan
+   mengunggah Setup + SHA-256 ke rilis pada push tag v*.

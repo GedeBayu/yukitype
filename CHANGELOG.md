@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.1.0-milestone.3
+
+- Installer Inno Setup per-pengguna (`YukiType-Setup-v0.1.0-milestone.3.exe`):
+  terpasang ke `%LOCALAPPDATA%\Programs\YukiType` tanpa hak
+  administrator supaya updater dua klik dan autostart tetap bekerja,
+  shortcut Start Menu, shortcut Desktop pilihan (default tidak
+  dicentang), pilihan menjalankan langsung ke tray setelah instalasi,
+  uninstaller di Settings > Apps yang menanyakan dulu sebelum
+  menghapus data `%APPDATA%\YukiType` (default simpan) dan menghapus
+  nilai autostart. Installer belum ditandatangani digital, jadi
+  SmartScreen mungkin menampilkan peringatan (More info > Run anyway).
+- Satu instance saja: membuka YukiType lagi menampilkan jendela
+  instance yang berjalan (tercatat di log), bukan memasang hook kedua
+  yang mengoreksi dobel. Peluncuran autostart saat instance sudah
+  berjalan keluar diam; instance hasil update menunggu proses lama
+  keluar. Installer memakai mutex yang sama untuk meminta YukiType
+  yang berjalan (termasuk salinan lama di Downloads) tutup dulu.
+- Pengaturan, kamus pribadi, singkatan, dan statistik milestone 1–2
+  tetap utuh; autostart otomatis menunjuk folder terpasang.
+
 ## v0.1.0-milestone.2
 
 - Engine pintar: ranking kandidat memakai frekuensi kata wordfreq

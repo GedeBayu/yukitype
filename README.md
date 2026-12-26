@@ -8,6 +8,35 @@ Contoh: mengetik `mmebuat ` di aplikasi apa pun langsung menjadi
 `membuat `, `sofware ` menjadi `software `. Backspace tepat setelah
 koreksi mengembalikan kata aslinya dan kata itu tidak dikoreksi lagi.
 
+## Instalasi
+
+Unduh `YukiType-Setup-v<versi>.exe` dari
+[GitHub Releases](https://github.com/GedeBayu/yukitype/releases) lalu
+jalankan. Installer memasang per-pengguna ke
+`%LOCALAPPDATA%\Programs\YukiType` **tanpa hak administrator** (supaya
+updater dua klik dan autostart tetap bekerja), membuat shortcut Start
+Menu, dan menawarkan shortcut Desktop serta menjalankan YukiType
+langsung ke tray setelah instalasi. Uninstaller tersedia di
+Settings > Apps; saat uninstall ditanyakan dulu apakah data di
+`%APPDATA%\YukiType` (pengaturan, kamus pribadi, singkatan, statistik,
+kamus unduhan) ikut dihapus — default-nya disimpan.
+
+Installer belum ditandatangani digital (sertifikat berbayar), jadi
+Windows SmartScreen mungkin menampilkan peringatan "Windows protected
+your PC" saat pertama jalan. Klik **More info**, lalu **Run anyway**.
+Berkas `.sha256` pendamping di rilis bisa dipakai memverifikasi unduhan.
+
+Sudah menjalankan YukiType dari folder Downloads (milestone 1–2)?
+Pasang saja installer-nya: pengaturan dan kamus tetap utuh karena
+sudah di `%APPDATA%\YukiType`, dan autostart otomatis menunjuk folder
+baru saat YukiType terpasang pertama jalan (cek baris "Autostart
+menyala" di log). Setelah itu exe lama di Downloads aman dihapus.
+YukiType hanya berjalan satu instance; membuka lagi cukup menampilkan
+jendela instance yang sudah berjalan.
+
+Alternatif tanpa installer: zip/exe portabel tetap diterbitkan di
+setiap rilis, dan update berikutnya cukup dua klik dari dalam aplikasi.
+
 ## Fitur
 
 - Koreksi typo jarak edit 1 (huruf dobel, kurang, kelebihan, tertukar,
@@ -34,7 +63,8 @@ koreksi mengembalikan kata aslinya dan kata itu tidak dikoreksi lagi.
 - Koreksi mati default di Valorant, terminal/konsol, aplikasi kredensial
   Windows, AutoCAD, dan Revit. Kolom password tidak ditampung sama sekali.
 - Hotkey Ctrl+Alt+Y, ikon tray (tampilkan, aktif/matikan, keluar),
-  tombol X menyembunyikan ke tray.
+  tombol X menyembunyikan ke tray. Hanya satu instance berjalan;
+  membuka YukiType lagi menampilkan jendela yang sudah ada.
 - **Jalan otomatis saat Windows menyala** (default menyala, toggle di
   tab Status): start langsung ke tray tanpa jendela; buka manual tetap
   menampilkan jendela. Tanpa hak admin.

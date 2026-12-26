@@ -46,7 +46,22 @@ berikutnya dimulai. Daftar tertunda milestone berjalan ditutup dulu.
   Status, start ke tray; dimajukan dari milestone 3 atas permintaan
   pemilik).
 
-## Milestone 3 — harian
+## Milestone 3 — installer (selesai dibangun, menunggu tes perangkat)
 
-- Installer per-pengguna.
+- Installer Inno Setup per-pengguna ke
+  `%LOCALAPPDATA%\Programs\YukiType` tanpa administrator, shortcut
+  Start Menu, shortcut Desktop pilihan, jalan ke tray setelah
+  instalasi, uninstaller yang menanyakan dulu soal data
+  `%APPDATA%\YukiType` (default simpan) dan menghapus nilai autostart.
+- Satu instance saja (mutex + event tampil): buka lagi menampilkan
+  jendela yang berjalan; serah-terima updater menunggu proses lama.
+- Skrip di `installer/YukiType.iss`; CI Windows mengompilasinya tiap
+  push dan mengunggah Setup + SHA-256 ke rilis pada push tag v*.
+
+## Berikutnya — kunci v0.1.0
+
+- Setelah tes perangkat milestone 3 lolos (instal tanpa prompt admin,
+  autostart dari folder baru, data utuh, buka dobel, uninstall
+  menyimpan data lalu pasang lagi menemukan data utuh), kunci
+  **v0.1.0** sebagai rilis penuh, bukan prerelease.
 - Aturan per aplikasi yang lebih halus bila dibutuhkan dari hasil tes.

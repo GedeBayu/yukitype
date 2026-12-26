@@ -4,14 +4,16 @@ Untuk agen/pengembang berikutnya. Baca ini sebelum mengubah apa pun.
 
 ## Status
 
-Milestone 1 dan 1.1 diterbitkan dan terverifikasi di laptop pemilik
-(koreksi mmebuat→membuat dan sofware→software tercatat di log, kamus
-ID 45.788/EN 48.213 terunduh, cek updater jalan). Milestone 2 (engine
-pintar) selesai dibangun dan dipaketkan; publikasi oleh agen induk.
-Update dari 1.1 ke milestone 2 adalah tes updater sungguhan pertama
-(tukar exe + buka ulang). Autostart dimajukan ke milestone 2 atas
-permintaan pemilik. Berikutnya milestone 3 (installer saja), setelah
-pemilik menguji milestone 2.
+Milestone 1–2 diterbitkan dan terverifikasi di laptop pemilik
+(koreksi mmebuat→membuat, sofware→software, bisah→bisa + undo,
+singkatan mksh, kamus ID 45.788/EN 48.213 + frekuensi 50.491 kata
+terunduh, update 1.1→2 dua klik tukar exe + buka ulang terbukti,
+autostart terdaftar ke exe di Downloads dengan --minimized,
+kapitalisasi awal kalimat dinyalakan pemilik). Milestone 3
+(installer per-pengguna + satu instance) selesai dibangun dan
+dipaketkan; publikasi oleh agen induk. Berikutnya: tes perangkat
+milestone 3 (instal/autostart folder baru/uninstall simpan data),
+lalu kunci v0.1.0 penuh.
 
 ## Arsitektur
 
@@ -27,6 +29,17 @@ pemilik menguji milestone 2.
 - `src/autostart.rs` — nilai Run HKCU "YukiType" -> exe saat ini +
   `--minimized` (start Windows ke tray, buka manual tampil jendela);
   disegarkan tiap start, dihapus bila toggle mati. Default menyala.
+- `src/single_instance.rs` — mutex bernama sesi pengguna + event
+  tampil: peluncuran kedua menampilkan jendela instance berjalan
+  (autostart keluar diam; `--after-update` menunggu proses lama
+  keluar maks 10 detik). Nama mutex sama dengan `AppMutex` installer.
+- `installer/YukiType.iss` — Inno Setup per-pengguna ke
+  `%LOCALAPPDATA%\Programs\YukiType`, tanpa admin; uninstaller
+  menanyakan hapus data `%APPDATA%\YukiType` (default simpan) dan
+  menghapus nilai Run. Wizard Inggris (Inno bawaan tanpa Bahasa
+  Indonesia) + pesan kustom Indonesia. CI mengompilasi tiap push;
+  push tag v* mengunggah Setup + SHA-256 ke rilis tag itu (menunggu
+  rilis dibuat manual di browser, `--clobber`).
 - `src/dict_fetch.rs` — unduh/muat kamus hunspell + data frekuensi
   wordfreq (msgpack.gz, parse manual di engine.rs) + lisensi/atribusi,
   fallback kata umum bawaan. URL terverifikasi HTTP 200 pada
@@ -92,6 +105,15 @@ pemilik menguji milestone 2.
     blokir + log. Masih tidak pasti = jalan + log (keputusan lama).
 11. Pengaturan tidak pernah di-reset diam-diam; semua field serde
     default. Reset aturan aplikasi = kembali ke default bawaan.
+15. **Satu instance, mutex sama dengan installer.** Dua hook =
+    koreksi dobel. Updater membuka exe baru dengan `--after-update`
+    sebelum proses lama keluar; instance baru menunggu mutex bebas.
+    Instal per-pengguna wajib supaya updater bisa menukar exe tanpa
+    admin. Data `%APPDATA%\YukiType` tidak pernah dihapus diam-diam,
+    termasuk oleh uninstaller (tanya dulu, default simpan).
+    WM_QUERYENDSESSION/WM_ENDSESSION mengizinkan tutup sungguhan
+    supaya shutdown/logoff/Restart Manager installer tidak ditahan
+    close-to-tray.
 12. **Updater tidak pernah diam-diam.** Unduh/pasang hanya setelah klik
     "Unduh dan pasang"; SHA-256 wajib cocok sebelum exe disentuh;
     kegagalan di tahap mana pun tercatat di log pembaruan + jalur unduh
@@ -114,7 +136,10 @@ pemilik menguji milestone 2.
 Pola sama dengan FerraTune/YukiSurf: egui 0.37, cross-compile dari Linux
 dengan cargo-xwin (`x86_64-pc-windows-msvc`), ikon lewat build.rs
 (llvm-rc saat cross-compile), prerelease per milestone berisi zip + exe
-+ SHA-256 masing-masing. CI GitHub Windows: fmt, clippy, test, build.
++ Setup + SHA-256 masing-masing. CI GitHub Windows: fmt, clippy, test,
+build, kompilasi installer; push tag v* mengunggah Setup + SHA-256 ke
+rilis tag itu setelah rilisnya dibuat. Installer belum ditandatangani
+digital (SmartScreen: More info > Run anyway; disebut di README).
 
 ```
 cargo fmt --check
