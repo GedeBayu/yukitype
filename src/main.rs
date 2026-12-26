@@ -19,6 +19,14 @@ fn main() -> eframe::Result<()> {
     // Start dari autostart Windows (--minimized): langsung ke tray,
     // jendela tidak ditampilkan. Buka manual tetap menampilkan jendela.
     let minimized = yukitype::autostart::wants_minimized(std::env::args());
+    let after_update = yukitype::single_instance::wants_after_update(std::env::args());
+    // Satu instance saja: peluncuran kedua menampilkan jendela
+    // instance yang berjalan (atau keluar diam dari autostart) dan
+    // tidak memasang hook kedua. Penjaga dipegang sampai proses
+    // keluar; instance hasil update menunggu proses lama keluar.
+    let Some(_instance_guard) = yukitype::single_instance::acquire(minimized, after_update) else {
+        return Ok(());
+    };
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("YukiType")
         .with_inner_size([860.0, 620.0])

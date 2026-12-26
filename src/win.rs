@@ -845,7 +845,18 @@ unsafe extern "system" fn close_to_tray_wndproc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    use windows::Win32::UI::WindowsAndMessaging::{CallWindowProcW, ShowWindow, SW_HIDE, WNDPROC};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallWindowProcW, ShowWindow, SW_HIDE, WM_ENDSESSION, WM_QUERYENDSESSION, WNDPROC,
+    };
+    // Windows mau mematikan sesi (shutdown/logoff) atau installer
+    // meminta aplikasi tutup lewat Restart Manager: izinkan tutup
+    // sungguhan, jangan sembunyi ke tray dan menahan sesi/installer.
+    if msg == WM_QUERYENDSESSION {
+        return LRESULT(1);
+    }
+    if msg == WM_ENDSESSION && wparam.0 != 0 {
+        ALLOW_CLOSE.store(true, Ordering::Relaxed);
+    }
     if msg == WM_CLOSE && !ALLOW_CLOSE.load(Ordering::Relaxed) {
         let _ = ShowWindow(hwnd, SW_HIDE);
         return LRESULT(0);

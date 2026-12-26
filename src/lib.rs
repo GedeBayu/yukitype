@@ -7,6 +7,7 @@ pub mod buffer;
 pub mod dict_fetch;
 pub mod engine;
 pub mod settings;
+pub mod single_instance;
 pub mod smart;
 pub mod state;
 pub mod theme;

@@ -55,6 +55,8 @@ impl YukiTypeApp {
                 Err(message) => shared.log(&message),
             }
         }
+        // Peluncuran kedua memberi sinyal tampil ke instance ini.
+        crate::single_instance::spawn_show_listener(shared.clone(), cc.egui_ctx.clone());
         dict_fetch::spawn_load(shared.clone(), false);
         #[cfg(windows)]
         let tray = {
