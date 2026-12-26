@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 /// (lihat docs/RELEASING.md). Hanya tampil di bagian Pembaruan pada
 /// tab Status — pengecualian aturan tanpa-nomor-versi Yukino Glass,
 /// sama seperti FerraTune.
-pub const CURRENT_VERSION: &str = "0.1.0-milestone.3";
+pub const CURRENT_VERSION: &str = "0.1.0-milestone.3.1";
 
 const RELEASES_API: &str = "https://api.github.com/repos/GedeBayu/yukitype/releases?per_page=10";
 const RELEASES_ATOM: &str = "https://github.com/GedeBayu/yukitype/releases.atom";

@@ -1,9 +1,12 @@
-//! Antarmuka YukiType: tema Yukino Glass, layout ringkas, empat tab
-//! (Status, Kamus Pribadi, Aplikasi, Log). Tanpa sebutan teknologi di
+//! Antarmuka YukiType: tema Yukino Glass, empat tab (Status, Kamus
+//! Pribadi, Aplikasi, Log), layout grid padat responsif (milestone
+//! 3.1, pilihan A pemilik): kartu memakai lebar penuh jendela,
+//! berkolom banyak saat lebar dan menyusut jadi satu kolom saat
+//! sempit, tinggi kartu mengikuti isi. Tanpa sebutan teknologi di
 //! UI; nomor versi hanya tampil di bagian Pembaruan tab Status
 //! (pengecualian yang disetujui pemilik, sama seperti FerraTune).
 //! Daftar/log panjang bisa dilipat, tertutup secara default, dan
-//! state-nya diingat.
+//! state-nya diingat. Header + tab tetap di atas area scroll.
 
 use crate::dict_fetch;
 use crate::settings::{Settings, DEFAULT_OFF_APPS};
@@ -247,14 +250,41 @@ impl YukiTypeApp {
         self.shared.settings.lock().unwrap().save();
     }
 
-    /// Kartu kaca dengan isi vertikal dan lebar terkunci supaya grid
-    /// dua kolom tidak meluber keluar jendela.
-    fn card(ui: &mut egui::Ui, width: f32, add: impl FnOnce(&mut egui::Ui)) {
+    /// Jarak antar kartu dalam satu baris/kolom.
+    const GAP: f32 = 8.0;
+    /// Margin dalam kartu kaca (16 kiri + 16 kanan).
+    const CARD_MARGIN: f32 = 32.0;
+
+    /// Kartu kaca selebar `outer_w` (termasuk margin); isi vertikal
+    /// selebar sisanya. Lebar eksplisit membuat baris grid selalu
+    /// memakai lebar penuh jendela tanpa meluber.
+    fn card(ui: &mut egui::Ui, outer_w: f32, add: impl FnOnce(&mut egui::Ui)) {
         theme::glass_card().show(ui, |ui| {
             ui.vertical(|ui| {
-                ui.set_width(width);
+                ui.set_width((outer_w - Self::CARD_MARGIN).max(180.0));
                 add(ui);
             });
+        });
+    }
+
+    /// Lebar tiap kartu dalam satu baris menurut pecahan lebar
+    /// tersedia (dikurangi jarak antar kartu).
+    fn row_widths(avail: f32, fractions: &[f32]) -> Vec<f32> {
+        let usable = avail - Self::GAP * (fractions.len().saturating_sub(1)) as f32;
+        fractions.iter().map(|f| usable * f).collect()
+    }
+
+    /// Jumlah kolom yang muat untuk sel selebar minimal `min_cell`.
+    fn cols_for(avail: f32, min_cell: f32, max: usize) -> usize {
+        let n = ((avail + Self::GAP) / (min_cell + Self::GAP)).floor() as usize;
+        n.clamp(1, max)
+    }
+
+    /// Satu baris kartu berdampingan, rata atas.
+    fn card_row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = Self::GAP;
+            add(ui);
         });
     }
 
@@ -317,147 +347,52 @@ impl YukiTypeApp {
     }
 
     fn status_tab(&mut self, ui: &mut egui::Ui) {
-        let on = self.shared.is_enabled();
-        let dict = self.shared.dict_status.lock().unwrap().clone();
-        let fg = self.shared.foreground.lock().unwrap().clone();
-        let hook = self.shared.hook_status.lock().unwrap().clone();
-        let count = self.shared.corrections_count.load(Ordering::Relaxed);
-        let last = self.shared.last_correction.lock().unwrap().clone();
-
-        let col_w = ((ui.available_width() - 8.0) / 2.0 - 34.0).max(230.0);
-        egui::Grid::new("status-grid")
-            .num_columns(2)
-            .spacing([8.0, 8.0])
-            .show(ui, |ui| {
-                Self::card(ui, col_w, |ui| {
-                    ui.label(egui::RichText::new("Status koreksi").strong());
-                    ui.label(
-                        egui::RichText::new(if on { "AKTIF" } else { "MATI" })
-                            .size(26.0)
-                            .strong()
-                            .color(if on { theme::ACCENT } else { theme::WARN }),
-                    );
-                    ui.label(format!("Koreksi sesi ini: {count}"));
-                    ui.label(format!(
-                        "Terakhir: {}",
-                        last.as_deref().unwrap_or("belum ada")
-                    ));
-                    ui.label(
-                        egui::RichText::new(
-                            "Backspace tepat setelah koreksi mengembalikan kata asli.",
-                        )
-                        .size(12.0)
-                        .color(theme::TEXT_DIM),
-                    );
-                });
-                Self::card(ui, col_w, |ui| {
-                    ui.label(egui::RichText::new("Kamus").strong());
-                    ui.label(dict.describe());
-                    if matches!(dict, DictStatus::Fallback { .. })
-                        && ui.button("Coba unduh lagi").clicked()
-                    {
-                        dict_fetch::spawn_load(self.shared.clone(), true);
-                    }
-                    ui.label(
-                        egui::RichText::new(
-                            "Kamus + data frekuensi diunduh sekali saat pertama jalan, \
-                             lalu tersimpan di laptop ini beserta lisensinya. \
-                             Koreksi sendiri selalu offline.",
-                        )
-                        .size(12.0)
-                        .color(theme::TEXT_DIM),
-                    );
-                });
-                ui.end_row();
-                Self::card(ui, col_w, |ui| {
-                    ui.label(egui::RichText::new("Aplikasi depan").strong());
-                    ui.label(if fg.exe.is_empty() {
-                        "—".to_string()
-                    } else {
-                        fg.exe.clone()
-                    });
-                    ui.label(if fg.correction_allowed {
-                        "Koreksi boleh jalan di sini".to_string()
-                    } else if fg.reason.is_empty() {
-                        "Koreksi ditahan di sini".to_string()
-                    } else {
-                        format!("Koreksi ditahan: {}", fg.reason)
-                    });
-                    ui.label(
-                        egui::RichText::new(match fg.password {
-                            PasswordState::Password => "Kolom password: ketikan tidak ditampung",
-                            PasswordState::NotPassword => "Bukan kolom password",
-                            PasswordState::Undetermined => {
-                                "Status kolom password tidak bisa dipastikan"
-                            }
-                            PasswordState::Unknown => "Kolom password: belum diperiksa",
-                        })
-                        .size(12.0)
-                        .color(theme::TEXT_DIM),
-                    );
-                });
-                Self::card(ui, col_w, |ui| {
-                    ui.label(egui::RichText::new("Pemantauan").strong());
-                    ui.label(hook);
-                    let mut log_enabled = self.shared.settings.lock().unwrap().log_enabled;
-                    if ui
-                        .checkbox(&mut log_enabled, "Catat log diagnostik")
-                        .changed()
-                    {
-                        self.shared.settings.lock().unwrap().log_enabled = log_enabled;
-                        self.save_settings();
-                    }
-                    let mut cap = self.shared.settings.lock().unwrap().sentence_capitalization;
-                    if ui.checkbox(&mut cap, "Kapitalisasi awal kalimat").changed() {
-                        self.shared.settings.lock().unwrap().sentence_capitalization = cap;
-                        self.save_settings();
-                        self.shared.log(&format!(
-                            "Kapitalisasi awal kalimat: {}",
-                            if cap { "menyala" } else { "mati" }
-                        ));
-                    }
-                    let mut learning = self.shared.settings.lock().unwrap().learning_enabled;
-                    if ui
-                        .checkbox(&mut learning, "Belajar dari kebiasaan mengetik")
-                        .changed()
-                    {
-                        self.shared.settings.lock().unwrap().learning_enabled = learning;
-                        self.save_settings();
-                        self.shared.log(&format!(
-                            "Belajar dari kebiasaan: {}",
-                            if learning { "menyala" } else { "mati" }
-                        ));
-                    }
-                    let mut autostart = self.shared.settings.lock().unwrap().autostart_enabled;
-                    if ui
-                        .checkbox(&mut autostart, "Jalan otomatis saat Windows menyala")
-                        .changed()
-                    {
-                        self.shared.settings.lock().unwrap().autostart_enabled = autostart;
-                        self.save_settings();
-                        match crate::autostart::apply(autostart) {
-                            Ok(message) => self.shared.log(&message),
-                            Err(message) => self.shared.log(&message),
-                        }
-                    }
-                    ui.label(
-                        egui::RichText::new(
-                            "Log hanya mencatat kata yang dikoreksi, tidak pernah \
-                             isi ketikanmu secara utuh.",
-                        )
-                        .size(12.0)
-                        .color(theme::TEXT_DIM),
-                    );
-                });
-                ui.end_row();
+        let avail = ui.available_width();
+        if avail >= 1120.0 {
+            // Layar lebar: tiga kartu sejajar, lalu Statistik +
+            // Pembaruan berdampingan.
+            let w = Self::row_widths(avail, &[1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]);
+            Self::card_row(ui, |ui| {
+                self.status_card(ui, w[0]);
+                self.foreground_card(ui, w[1]);
+                self.monitoring_card(ui, w[2]);
             });
-        ui.add_space(8.0);
-        self.stats_section(ui);
-        ui.add_space(8.0);
-        self.update_section(ui);
-        ui.add_space(8.0);
-        let full_w = (ui.available_width() - 34.0).max(300.0);
-        Self::card(ui, full_w, |ui| {
+            ui.add_space(Self::GAP);
+            let w = Self::row_widths(avail, &[0.42, 0.58]);
+            Self::card_row(ui, |ui| {
+                self.stats_section(ui, w[0]);
+                self.update_section(ui, w[1]);
+            });
+        } else if avail >= 700.0 {
+            // Sedang: dua kartu atas, Pemantauan selebar penuh,
+            // Statistik + Pembaruan tetap berdampingan.
+            let w = Self::row_widths(avail, &[0.5, 0.5]);
+            Self::card_row(ui, |ui| {
+                self.status_card(ui, w[0]);
+                self.foreground_card(ui, w[1]);
+            });
+            ui.add_space(Self::GAP);
+            self.monitoring_card(ui, avail);
+            ui.add_space(Self::GAP);
+            let w = Self::row_widths(avail, &[0.45, 0.55]);
+            Self::card_row(ui, |ui| {
+                self.stats_section(ui, w[0]);
+                self.update_section(ui, w[1]);
+            });
+        } else {
+            // Sempit: satu kolom, semua kartu selebar penuh.
+            self.status_card(ui, avail);
+            ui.add_space(Self::GAP);
+            self.foreground_card(ui, avail);
+            ui.add_space(Self::GAP);
+            self.monitoring_card(ui, avail);
+            ui.add_space(Self::GAP);
+            self.stats_section(ui, avail);
+            ui.add_space(Self::GAP);
+            self.update_section(ui, avail);
+        }
+        ui.add_space(Self::GAP);
+        Self::card(ui, avail, |ui| {
             ui.label(egui::RichText::new("Batas kemampuan, apa adanya").strong());
             ui.label(
                 "Koreksi hanya untuk typo yang sangat yakin: satu kandidat, atau satu \
@@ -472,12 +407,165 @@ impl YukiTypeApp {
         });
     }
 
+    /// Kartu Status koreksi; jumlah kata kamus menyatu di sini
+    /// (milestone 3.1) supaya tidak ada kartu Kamus yang renggang.
+    fn status_card(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+        let on = self.shared.is_enabled();
+        let dict = self.shared.dict_status.lock().unwrap().clone();
+        let count = self.shared.corrections_count.load(Ordering::Relaxed);
+        let last = self.shared.last_correction.lock().unwrap().clone();
+        Self::card(ui, outer_w, |ui| {
+            ui.label(egui::RichText::new("Status koreksi").strong());
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(if on { "AKTIF" } else { "MATI" })
+                        .size(26.0)
+                        .strong()
+                        .color(if on { theme::ACCENT } else { theme::WARN }),
+                );
+                ui.vertical(|ui| {
+                    ui.label(format!("Koreksi sesi ini: {count}"));
+                    ui.label(format!(
+                        "Terakhir: {}",
+                        last.as_deref().unwrap_or("belum ada")
+                    ));
+                });
+            });
+            ui.label(dict.describe());
+            if matches!(dict, DictStatus::Fallback { .. }) && ui.button("Coba unduh lagi").clicked()
+            {
+                dict_fetch::spawn_load(self.shared.clone(), true);
+            }
+            ui.label(
+                egui::RichText::new(
+                    "Kamus + data frekuensi diunduh sekali saat pertama jalan, \
+                     lalu tersimpan di laptop ini beserta lisensinya. Koreksi \
+                     sendiri selalu offline. Backspace tepat setelah koreksi \
+                     mengembalikan kata asli.",
+                )
+                .size(12.0)
+                .color(theme::TEXT_DIM),
+            );
+        });
+    }
+
+    fn foreground_card(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+        let fg = self.shared.foreground.lock().unwrap().clone();
+        Self::card(ui, outer_w, |ui| {
+            ui.label(egui::RichText::new("Aplikasi depan").strong());
+            ui.label(
+                egui::RichText::new(if fg.exe.is_empty() {
+                    "—".to_string()
+                } else {
+                    fg.exe.clone()
+                })
+                .strong(),
+            );
+            ui.label(if fg.correction_allowed {
+                "Koreksi boleh jalan di sini".to_string()
+            } else if fg.reason.is_empty() {
+                "Koreksi ditahan di sini".to_string()
+            } else {
+                format!("Koreksi ditahan: {}", fg.reason)
+            });
+            ui.label(
+                egui::RichText::new(match fg.password {
+                    PasswordState::Password => "Kolom password: ketikan tidak ditampung",
+                    PasswordState::NotPassword => "Bukan kolom password",
+                    PasswordState::Undetermined => "Status kolom password tidak bisa dipastikan",
+                    PasswordState::Unknown => "Kolom password: belum diperiksa",
+                })
+                .size(12.0)
+                .color(theme::TEXT_DIM),
+            );
+            ui.label(
+                egui::RichText::new("Aturan per aplikasi diatur di tab Aplikasi.")
+                    .size(12.0)
+                    .color(theme::TEXT_DIM),
+            );
+        });
+    }
+
+    fn monitoring_card(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+        let hook = self.shared.hook_status.lock().unwrap().clone();
+        Self::card(ui, outer_w, |ui| {
+            ui.label(egui::RichText::new("Pemantauan").strong());
+            ui.label(hook);
+            // Empat toggle dalam grid 2x2 ringkas; menyusut jadi
+            // satu kolom bila kartu sempit.
+            let inner = outer_w - Self::CARD_MARGIN;
+            let cols = if inner >= 460.0 { 2 } else { 1 };
+            egui::Grid::new("monitoring-grid")
+                .num_columns(cols)
+                .spacing([16.0, 4.0])
+                .show(ui, |ui| {
+                    let mut log_enabled = self.shared.settings.lock().unwrap().log_enabled;
+                    if ui
+                        .checkbox(&mut log_enabled, "Catat log diagnostik")
+                        .changed()
+                    {
+                        self.shared.settings.lock().unwrap().log_enabled = log_enabled;
+                        self.save_settings();
+                    }
+                    if cols == 1 {
+                        ui.end_row();
+                    }
+                    let mut cap = self.shared.settings.lock().unwrap().sentence_capitalization;
+                    if ui.checkbox(&mut cap, "Kapitalisasi awal kalimat").changed() {
+                        self.shared.settings.lock().unwrap().sentence_capitalization = cap;
+                        self.save_settings();
+                        self.shared.log(&format!(
+                            "Kapitalisasi awal kalimat: {}",
+                            if cap { "menyala" } else { "mati" }
+                        ));
+                    }
+                    ui.end_row();
+                    let mut learning = self.shared.settings.lock().unwrap().learning_enabled;
+                    if ui
+                        .checkbox(&mut learning, "Belajar dari kebiasaan mengetik")
+                        .changed()
+                    {
+                        self.shared.settings.lock().unwrap().learning_enabled = learning;
+                        self.save_settings();
+                        self.shared.log(&format!(
+                            "Belajar dari kebiasaan: {}",
+                            if learning { "menyala" } else { "mati" }
+                        ));
+                    }
+                    if cols == 1 {
+                        ui.end_row();
+                    }
+                    let mut autostart = self.shared.settings.lock().unwrap().autostart_enabled;
+                    if ui
+                        .checkbox(&mut autostart, "Jalan otomatis saat Windows menyala")
+                        .changed()
+                    {
+                        self.shared.settings.lock().unwrap().autostart_enabled = autostart;
+                        self.save_settings();
+                        match crate::autostart::apply(autostart) {
+                            Ok(message) => self.shared.log(&message),
+                            Err(message) => self.shared.log(&message),
+                        }
+                    }
+                    ui.end_row();
+                });
+            ui.label(
+                egui::RichText::new(
+                    "Log hanya mencatat kata yang dikoreksi, tidak pernah \
+                     isi ketikanmu secara utuh.",
+                )
+                .size(12.0)
+                .color(theme::TEXT_DIM),
+            );
+        });
+    }
+
     /// Bagian Pembaruan: dua klik — Periksa pembaruan, lalu Unduh
     /// dan pasang — lengkap catatan rilis dan log pembaruan live.
     /// Nomor versi hanya tampil di bagian ini.
-    fn update_section(&mut self, ui: &mut egui::Ui) {
-        let full_w = (ui.available_width() - 34.0).max(300.0);
-        Self::card(ui, full_w, |ui| {
+    fn update_section(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+        let inner_w = outer_w - Self::CARD_MARGIN;
+        Self::card(ui, outer_w, |ui| {
             ui.label(egui::RichText::new("Pembaruan").strong());
             ui.label(
                 egui::RichText::new(format!("Versi saat ini: {}", updater::CURRENT_VERSION))
@@ -540,7 +628,7 @@ impl YukiTypeApp {
                 };
                 ui.add(
                     egui::ProgressBar::new(fraction)
-                        .desired_width(full_w - 8.0)
+                        .desired_width(inner_w - 8.0)
                         .text(text),
                 );
             }
@@ -638,11 +726,11 @@ impl YukiTypeApp {
     }
 
     /// Statistik koreksi lokal (milestone 2): ringkas, grafik 7 hari.
-    fn stats_section(&mut self, ui: &mut egui::Ui) {
-        let full_w = (ui.available_width() - 34.0).max(300.0);
+    fn stats_section(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+        let inner_w = outer_w - Self::CARD_MARGIN;
         let today = crate::state::local_date();
         let stats = self.shared.settings.lock().unwrap().stats.clone();
-        Self::card(ui, full_w, |ui| {
+        Self::card(ui, outer_w, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Statistik koreksi").strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -659,7 +747,7 @@ impl YukiTypeApp {
                 .unwrap_or_else(|| "belum ada".to_string());
             egui::Grid::new("stats-grid")
                 .num_columns(4)
-                .spacing([18.0, 2.0])
+                .spacing([(inner_w / 14.0).clamp(10.0, 28.0), 2.0])
                 .show(ui, |ui| {
                     ui.label(
                         egui::RichText::new(format!("{}", stats.total_corrections))
@@ -695,7 +783,7 @@ impl YukiTypeApp {
             // Grafik batang 7 hari terakhir.
             let days = stats.last_7_days(&today);
             let max_n = days.iter().map(|(_, n)| *n).max().unwrap_or(0).max(1);
-            let chart_w = (full_w - 16.0).max(280.0);
+            let chart_w = inner_w.max(240.0);
             let (rect, _) = ui.allocate_exact_size(egui::vec2(chart_w, 74.0), egui::Sense::hover());
             let painter = ui.painter();
             let col_w = chart_w / 7.0;
@@ -731,7 +819,32 @@ impl YukiTypeApp {
     }
 
     fn personal_tab(&mut self, ui: &mut egui::Ui) {
-        theme::glass_card().show(ui, |ui| {
+        let avail = ui.available_width();
+        if avail >= 980.0 {
+            // Lebar: kiri kamus + singkatan bertumpuk, kanan data
+            // belajar dengan daftar kata grid multi-kolom.
+            let w = Self::row_widths(avail, &[0.46, 0.54]);
+            Self::card_row(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(w[0]);
+                    self.personal_card(ui, w[0]);
+                    ui.add_space(Self::GAP);
+                    self.abbr_card(ui, w[0]);
+                });
+                self.learning_card(ui, w[1]);
+            });
+        } else {
+            self.personal_card(ui, avail);
+            ui.add_space(Self::GAP);
+            self.abbr_card(ui, avail);
+            ui.add_space(Self::GAP);
+            self.learning_card(ui, avail);
+        }
+    }
+
+    fn personal_card(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+        let inner = outer_w - Self::CARD_MARGIN;
+        Self::card(ui, outer_w, |ui| {
             ui.label(egui::RichText::new("Kamus pribadi & pengecualian").strong());
             ui.label(
                 egui::RichText::new(
@@ -745,7 +858,7 @@ impl YukiTypeApp {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_personal)
                         .hint_text("kata yang tidak boleh dikoreksi")
-                        .desired_width(280.0),
+                        .desired_width((inner - 110.0).clamp(180.0, 460.0)),
                 );
                 if ui.button("Tambah").clicked() {
                     let word = self.new_personal.trim().to_lowercase();
@@ -768,30 +881,61 @@ impl YukiTypeApp {
                 .show(ui, |ui| {
                     if words.is_empty() {
                         ui.label(egui::RichText::new("Belum ada kata.").color(theme::TEXT_DIM));
-                    }
-                    egui::ScrollArea::vertical()
-                        .max_height(320.0)
-                        .show(ui, |ui| {
-                            egui::Grid::new("personal-grid")
-                                .num_columns(2)
-                                .spacing([12.0, 4.0])
-                                .show(ui, |ui| {
-                                    for word in &words {
-                                        ui.label(word);
-                                        if ui.small_button("Hapus").clicked() {
-                                            self.shared
-                                                .settings
-                                                .lock()
-                                                .unwrap()
-                                                .remove_personal(word);
-                                            self.save_settings();
-                                            self.shared
-                                                .log(&format!("Kamus pribadi: \"{word}\" dihapus"));
+                    } else {
+                        let cols = Self::cols_for(inner, 250.0, 3);
+                        let cell_w = (inner - Self::GAP * (cols - 1) as f32) / cols as f32;
+                        egui::ScrollArea::vertical()
+                            .id_salt("personal-scroll")
+                            .max_height(320.0)
+                            .show(ui, |ui| {
+                                egui::Grid::new("personal-grid")
+                                    .num_columns(cols)
+                                    .spacing([Self::GAP, 4.0])
+                                    .show(ui, |ui| {
+                                        for (i, word) in words.iter().enumerate() {
+                                            ui.allocate_ui_with_layout(
+                                                egui::vec2(cell_w, 24.0),
+                                                egui::Layout::left_to_right(egui::Align::Center),
+                                                |ui| {
+                                                    ui.allocate_ui_with_layout(
+                                                        egui::vec2((cell_w - 70.0).max(60.0), 24.0),
+                                                        egui::Layout::left_to_right(
+                                                            egui::Align::Center,
+                                                        ),
+                                                        |ui| {
+                                                            ui.add(
+                                                                egui::Label::new(word).truncate(),
+                                                            )
+                                                            .on_hover_text(word);
+                                                        },
+                                                    );
+                                                    ui.with_layout(
+                                                        egui::Layout::right_to_left(
+                                                            egui::Align::Center,
+                                                        ),
+                                                        |ui| {
+                                                            if ui.small_button("Hapus").clicked() {
+                                                                self.shared
+                                                                    .settings
+                                                                    .lock()
+                                                                    .unwrap()
+                                                                    .remove_personal(word);
+                                                                self.save_settings();
+                                                                self.shared.log(&format!(
+                                                                    "Kamus pribadi: \"{word}\" dihapus"
+                                                                ));
+                                                            }
+                                                        },
+                                                    );
+                                                },
+                                            );
+                                            if (i + 1) % cols == 0 {
+                                                ui.end_row();
+                                            }
                                         }
-                                        ui.end_row();
-                                    }
-                                });
-                        });
+                                    });
+                            });
+                    }
                 });
             if resp.header_response.clicked() {
                 expanded = !expanded;
@@ -799,8 +943,11 @@ impl YukiTypeApp {
                 self.save_settings();
             }
         });
-        ui.add_space(8.0);
-        theme::glass_card().show(ui, |ui| {
+    }
+
+    fn abbr_card(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+        let inner = outer_w - Self::CARD_MARGIN;
+        Self::card(ui, outer_w, |ui| {
             ui.label(egui::RichText::new("Singkatan kustom").strong());
             ui.label(
                 egui::RichText::new(
@@ -811,17 +958,17 @@ impl YukiTypeApp {
                 .size(12.0)
                 .color(theme::TEXT_DIM),
             );
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_abbr)
                         .hint_text("singkatan")
-                        .desired_width(140.0),
+                        .desired_width(130.0),
                 );
                 ui.label("->");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_expansion)
                         .hint_text("pengembangan")
-                        .desired_width(240.0),
+                        .desired_width((inner - 280.0).clamp(170.0, 460.0)),
                 );
                 if ui.button("Tambah").clicked() {
                     let result = self
@@ -861,35 +1008,61 @@ impl YukiTypeApp {
                         .color(theme::TEXT_DIM),
                 );
             } else {
+                let cols = Self::cols_for(inner, 320.0, 3);
+                let cell_w = (inner - Self::GAP * (cols - 1) as f32) / cols as f32;
                 egui::ScrollArea::vertical()
                     .id_salt("abbr-scroll")
-                    .max_height(220.0)
+                    .max_height(240.0)
                     .show(ui, |ui| {
                         egui::Grid::new("abbr-grid")
-                            .num_columns(3)
-                            .spacing([12.0, 4.0])
+                            .num_columns(cols)
+                            .spacing([Self::GAP, 4.0])
                             .show(ui, |ui| {
-                                for (abbr, expansion) in &abbrs {
-                                    ui.label(abbr);
-                                    ui.label(format!("-> {expansion}"));
-                                    if ui.small_button("Hapus").clicked() {
-                                        self.shared
-                                            .settings
-                                            .lock()
-                                            .unwrap()
-                                            .remove_abbreviation(abbr);
-                                        self.save_settings();
-                                        self.shared
-                                            .log(&format!("Singkatan kustom: \"{abbr}\" dihapus"));
+                                for (i, (abbr, expansion)) in abbrs.iter().enumerate() {
+                                    ui.allocate_ui_with_layout(
+                                        egui::vec2(cell_w, 24.0),
+                                        egui::Layout::left_to_right(egui::Align::Center),
+                                        |ui| {
+                                            let text = format!("{abbr} -> {expansion}");
+                                            ui.allocate_ui_with_layout(
+                                                egui::vec2((cell_w - 70.0).max(60.0), 24.0),
+                                                egui::Layout::left_to_right(egui::Align::Center),
+                                                |ui| {
+                                                    ui.add(egui::Label::new(&text).truncate())
+                                                        .on_hover_text(&text);
+                                                },
+                                            );
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if ui.small_button("Hapus").clicked() {
+                                                        self.shared
+                                                            .settings
+                                                            .lock()
+                                                            .unwrap()
+                                                            .remove_abbreviation(abbr);
+                                                        self.save_settings();
+                                                        self.shared.log(&format!(
+                                                            "Singkatan kustom: \"{abbr}\" dihapus"
+                                                        ));
+                                                    }
+                                                },
+                                            );
+                                        },
+                                    );
+                                    if (i + 1) % cols == 0 {
+                                        ui.end_row();
                                     }
-                                    ui.end_row();
                                 }
                             });
                     });
             }
         });
-        ui.add_space(8.0);
-        theme::glass_card().show(ui, |ui| {
+    }
+
+    fn learning_card(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+        let inner = outer_w - Self::CARD_MARGIN;
+        Self::card(ui, outer_w, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Data belajar").strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -921,38 +1094,68 @@ impl YukiTypeApp {
                 let s = self.shared.settings.lock().unwrap();
                 (s.learned_counts.clone(), s.correction_boosts.clone())
             };
-            if counts.is_empty() && boosts.is_empty() {
+            // Satu daftar gabungan: kata + keterangan hitungan.
+            let entries: Vec<(String, String)> = counts
+                .iter()
+                .map(|(w, n)| (w.clone(), format!("diketik {n}/5 kali")))
+                .chain(
+                    boosts
+                        .iter()
+                        .map(|(w, n)| (w.clone(), format!("prioritas koreksi +{n}"))),
+                )
+                .collect();
+            if entries.is_empty() {
                 ui.label(
                     egui::RichText::new("Belum ada data belajar.")
                         .size(12.0)
                         .color(theme::TEXT_DIM),
                 );
             } else {
+                // Grid multi-kolom (3-4 saat lebar), kolom terkunci
+                // selebar sama supaya tombol Lupakan sejajar.
+                let cols = Self::cols_for(inner, 290.0, 4);
+                let cell_w = (inner - Self::GAP * (cols - 1) as f32) / cols as f32;
                 egui::ScrollArea::vertical()
                     .id_salt("learn-scroll")
-                    .max_height(220.0)
+                    .max_height(460.0)
                     .show(ui, |ui| {
                         egui::Grid::new("learn-grid")
-                            .num_columns(3)
-                            .spacing([12.0, 4.0])
+                            .num_columns(cols)
+                            .spacing([Self::GAP, 4.0])
                             .show(ui, |ui| {
-                                for (word, n) in &counts {
-                                    ui.label(word);
-                                    ui.label(format!("diketik {n}/5 kali"));
-                                    if ui.small_button("Lupakan").clicked() {
-                                        self.shared.settings.lock().unwrap().forget_learned(word);
-                                        self.save_settings();
+                                for (i, (word, detail)) in entries.iter().enumerate() {
+                                    ui.allocate_ui_with_layout(
+                                        egui::vec2(cell_w, 38.0),
+                                        egui::Layout::left_to_right(egui::Align::Center),
+                                        |ui| {
+                                            ui.vertical(|ui| {
+                                                ui.set_max_width(cell_w - 84.0);
+                                                ui.add(egui::Label::new(word).truncate())
+                                                    .on_hover_text(word);
+                                                ui.label(
+                                                    egui::RichText::new(detail)
+                                                        .size(11.0)
+                                                        .color(theme::TEXT_DIM),
+                                                );
+                                            });
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if ui.small_button("Lupakan").clicked() {
+                                                        self.shared
+                                                            .settings
+                                                            .lock()
+                                                            .unwrap()
+                                                            .forget_learned(word);
+                                                        self.save_settings();
+                                                    }
+                                                },
+                                            );
+                                        },
+                                    );
+                                    if (i + 1) % cols == 0 {
+                                        ui.end_row();
                                     }
-                                    ui.end_row();
-                                }
-                                for (word, n) in &boosts {
-                                    ui.label(word);
-                                    ui.label(format!("prioritas koreksi +{n}"));
-                                    if ui.small_button("Lupakan").clicked() {
-                                        self.shared.settings.lock().unwrap().forget_learned(word);
-                                        self.save_settings();
-                                    }
-                                    ui.end_row();
                                 }
                             });
                     });
@@ -961,7 +1164,9 @@ impl YukiTypeApp {
     }
 
     fn apps_tab(&mut self, ui: &mut egui::Ui) {
-        theme::glass_card().show(ui, |ui| {
+        let avail = ui.available_width();
+        let inner = avail - Self::CARD_MARGIN;
+        Self::card(ui, avail, |ui| {
             ui.label(egui::RichText::new("Aturan per aplikasi").strong());
             ui.label(
                 egui::RichText::new(
@@ -972,11 +1177,11 @@ impl YukiTypeApp {
                 .size(12.0)
                 .color(theme::TEXT_DIM),
             );
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_app)
                         .hint_text("nama berkas aplikasi, mis. discord.exe")
-                        .desired_width(280.0),
+                        .desired_width((inner - 430.0).clamp(220.0, 460.0)),
                 );
                 if ui.button("Matikan di aplikasi ini").clicked() {
                     self.add_app_rule(false);
@@ -991,43 +1196,86 @@ impl YukiTypeApp {
             let resp = egui::CollapsingHeader::new(header)
                 .open(Some(expanded))
                 .show(ui, |ui| {
+                    // Baris manual multi-kolom selebar penuh; tiap
+                    // sel: nama exe (dipotong, hover = nama penuh) +
+                    // centang + Reset, lebar sel terkunci.
+                    let cols = Self::cols_for(inner, 400.0, 4);
+                    let cell_w = (inner - Self::GAP * (cols - 1) as f32) / cols as f32;
+                    let rules_vec: Vec<(&String, &bool)> = rules.iter().collect();
                     egui::ScrollArea::vertical()
-                        .max_height(360.0)
+                        .id_salt("apps-scroll")
+                        .max_height(520.0)
+                        .auto_shrink([false, true])
                         .show(ui, |ui| {
-                            egui::Grid::new("apps-grid")
-                                .num_columns(3)
-                                .spacing([12.0, 4.0])
-                                .show(ui, |ui| {
-                                    for (exe, allowed) in &rules {
-                                        ui.label(exe);
-                                        let mut value = *allowed;
-                                        if ui.checkbox(&mut value, "koreksi aktif").changed() {
-                                            self.shared
-                                                .settings
-                                                .lock()
-                                                .unwrap()
-                                                .app_rules
-                                                .insert(exe.clone(), value);
-                                            self.save_settings();
-                                            self.shared.log(&format!(
-                                                "Aturan aplikasi: {exe} koreksi {}",
-                                                if value { "aktif" } else { "mati" }
-                                            ));
-                                        }
-                                        if ui.small_button("Reset").clicked() {
-                                            // Reset = kembali ke default bawaan.
-                                            let mut s = self.shared.settings.lock().unwrap();
-                                            if DEFAULT_OFF_APPS.contains(&exe.as_str()) {
-                                                s.app_rules.insert(exe.clone(), false);
-                                            } else {
-                                                s.app_rules.remove(exe);
-                                            }
-                                            drop(s);
-                                            self.save_settings();
-                                        }
-                                        ui.end_row();
+                            for chunk in rules_vec.chunks(cols) {
+                                ui.horizontal_top(|ui| {
+                                    ui.spacing_mut().item_spacing.x = Self::GAP;
+                                    for (exe, allowed) in chunk {
+                                        ui.allocate_ui_with_layout(
+                                            egui::vec2(cell_w, 26.0),
+                                            egui::Layout::left_to_right(egui::Align::Center),
+                                            |ui| {
+                                                ui.allocate_ui_with_layout(
+                                                    egui::vec2((cell_w - 196.0).max(80.0), 26.0),
+                                                    egui::Layout::left_to_right(
+                                                        egui::Align::Center,
+                                                    ),
+                                                    |ui| {
+                                                        ui.add(
+                                                            egui::Label::new(exe.as_str())
+                                                                .truncate(),
+                                                        )
+                                                        .on_hover_text(exe.as_str());
+                                                    },
+                                                );
+                                                let mut value = **allowed;
+                                                if ui
+                                                    .checkbox(&mut value, "koreksi aktif")
+                                                    .changed()
+                                                {
+                                                    self.shared
+                                                        .settings
+                                                        .lock()
+                                                        .unwrap()
+                                                        .app_rules
+                                                        .insert((*exe).clone(), value);
+                                                    self.save_settings();
+                                                    self.shared.log(&format!(
+                                                        "Aturan aplikasi: {exe} koreksi {}",
+                                                        if value { "aktif" } else { "mati" }
+                                                    ));
+                                                }
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(
+                                                        egui::Align::Center,
+                                                    ),
+                                                    |ui| {
+                                                        if ui.small_button("Reset").clicked() {
+                                                            // Reset = kembali ke default bawaan.
+                                                            let mut s = self
+                                                                .shared
+                                                                .settings
+                                                                .lock()
+                                                                .unwrap();
+                                                            if DEFAULT_OFF_APPS
+                                                                .contains(&exe.as_str())
+                                                            {
+                                                                s.app_rules
+                                                                    .insert((*exe).clone(), false);
+                                                            } else {
+                                                                s.app_rules.remove(*exe);
+                                                            }
+                                                            drop(s);
+                                                            self.save_settings();
+                                                        }
+                                                    },
+                                                );
+                                            },
+                                        );
                                     }
                                 });
+                                ui.add_space(4.0);
+                            }
                         });
                 });
             if resp.header_response.clicked() {
@@ -1058,7 +1306,11 @@ impl YukiTypeApp {
     }
 
     fn log_tab(&mut self, ui: &mut egui::Ui) {
-        theme::glass_card().show(ui, |ui| {
+        let avail = ui.available_width();
+        // Area log memakai tinggi yang tersedia (dibatasi supaya
+        // tetap nyaman di layar sangat tinggi).
+        let log_h = (ui.available_height() - 150.0).clamp(280.0, 680.0);
+        Self::card(ui, avail, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Log diagnostik").strong());
                 let mut log_enabled = self.shared.settings.lock().unwrap().log_enabled;
@@ -1066,20 +1318,22 @@ impl YukiTypeApp {
                     self.shared.settings.lock().unwrap().log_enabled = log_enabled;
                     self.save_settings();
                 }
-                if ui.button("Salin log").clicked() {
-                    let text = self.shared.log_lines().join("\n");
-                    #[cfg(windows)]
-                    {
-                        if !crate::win::copy_to_clipboard(&text) {
-                            ui.ctx().copy_text(text);
-                        }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Bersihkan").clicked() {
+                        self.shared.clear_log();
                     }
-                    #[cfg(not(windows))]
-                    ui.ctx().copy_text(text);
-                }
-                if ui.button("Bersihkan").clicked() {
-                    self.shared.clear_log();
-                }
+                    if ui.button("Salin log").clicked() {
+                        let text = self.shared.log_lines().join("\n");
+                        #[cfg(windows)]
+                        {
+                            if !crate::win::copy_to_clipboard(&text) {
+                                ui.ctx().copy_text(text);
+                            }
+                        }
+                        #[cfg(not(windows))]
+                        ui.ctx().copy_text(text);
+                    }
+                });
             });
             let lines = self.shared.log_lines();
             let mut expanded = self.shared.settings.lock().unwrap().log_expanded;
@@ -1088,18 +1342,23 @@ impl YukiTypeApp {
                 .open(Some(expanded))
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical()
-                        .max_height(420.0)
+                        .id_salt("main-log-scroll")
+                        .max_height(log_h)
                         .stick_to_bottom(true)
+                        .auto_shrink([false, true])
                         .show(ui, |ui| {
                             if lines.is_empty() {
                                 ui.label(egui::RichText::new("Log kosong.").color(theme::TEXT_DIM));
                             }
                             for line in &lines {
-                                ui.label(
-                                    egui::RichText::new(line)
-                                        .monospace()
-                                        .size(12.0)
-                                        .color(theme::TEXT_DIM),
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(line)
+                                            .monospace()
+                                            .size(12.0)
+                                            .color(theme::TEXT_DIM),
+                                    )
+                                    .selectable(true),
                                 );
                             }
                         });
@@ -1139,12 +1398,15 @@ impl eframe::App for YukiTypeApp {
                 self.header(ui);
                 ui.add_space(8.0);
                 let tab = self.shared.settings.lock().unwrap().tab.min(3);
-                egui::ScrollArea::vertical().show(ui, |ui| match tab {
-                    0 => self.status_tab(ui),
-                    1 => self.personal_tab(ui),
-                    2 => self.apps_tab(ui),
-                    _ => self.log_tab(ui),
-                });
+                egui::ScrollArea::vertical()
+                    .id_salt("tab-scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match tab {
+                        0 => self.status_tab(ui),
+                        1 => self.personal_tab(ui),
+                        2 => self.apps_tab(ui),
+                        _ => self.log_tab(ui),
+                    });
             });
     }
 }
