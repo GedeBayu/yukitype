@@ -42,7 +42,7 @@ jobs:
           if ($env:GITHUB_REF -like "refs/tags/v*") {
             $version = $env:GITHUB_REF_NAME.TrimStart("v")
           } else {
-            $version = "0.1.0-milestone.3"
+            $version = "0.1.0-milestone.3.1"
           }
           $exe = Join-Path $env:GITHUB_WORKSPACE "target\release\YukiType.exe"
           & $iscc "/DMyAppVersion=$version" "/DMyAppExe=$exe" installer\YukiType.iss
