@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 /// (lihat docs/RELEASING.md). Hanya tampil di bagian Pembaruan pada
 /// tab Status — pengecualian aturan tanpa-nomor-versi Yukino Glass,
 /// sama seperti FerraTune.
-pub const CURRENT_VERSION: &str = "0.1.0-milestone.3.1.1";
+pub const CURRENT_VERSION: &str = "0.1.0";
 
 const RELEASES_API: &str = "https://api.github.com/repos/GedeBayu/yukitype/releases?per_page=10";
 const RELEASES_ATOM: &str = "https://github.com/GedeBayu/yukitype/releases.atom";
@@ -548,6 +548,16 @@ mod tests {
             compare_versions("0.1.0", "0.1.0-milestone.10"),
             Ordering::Greater
         );
+        // Rilis penuh v0.1.0 harus terdeteksi updater milestone
+        // 3.1.1 sebagai pembaruan (semver: penuh > prerelease).
+        assert_eq!(
+            compare_versions("0.1.0", "0.1.0-milestone.3.1.1"),
+            Ordering::Greater
+        );
+        assert_eq!(
+            compare_versions("0.1.0-milestone.3.1.1", "0.1.0"),
+            Ordering::Less
+        );
         assert_eq!(compare_versions("v0.2.0", "0.1.9"), Ordering::Greater);
     }
 
@@ -585,7 +595,7 @@ mod tests {
         assert_eq!(releases.len(), 3);
         // milestone.10 dilewati (tidak ada aset updater), jadi yang
         // terpilih milestone.4 di atas versi sekarang 3.
-        let update = newest_update(releases, CURRENT_VERSION).unwrap();
+        let update = newest_update(releases, "0.1.0-milestone.3").unwrap();
         assert_eq!(update.version(), "0.1.0-milestone.4");
         assert_eq!(
             update.exe_asset().unwrap().browser_download_url,
@@ -620,7 +630,7 @@ mod tests {
     fn atom_fixture_parses_title_notes_and_assets() {
         let releases = parse_atom(ATOM_FIXTURE);
         assert_eq!(releases.len(), 2);
-        let update = newest_update(releases, CURRENT_VERSION).unwrap();
+        let update = newest_update(releases, "0.1.0-milestone.3").unwrap();
         assert_eq!(update.version(), "0.1.0-milestone.4");
         assert_eq!(update.name, "YukiType v0.1.0-milestone.4 — Engine pintar");
         let body = update.body.as_deref().unwrap();
