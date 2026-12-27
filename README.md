@@ -8,9 +8,10 @@ Contoh: mengetik `mmebuat ` di aplikasi apa pun langsung menjadi
 `membuat `, `sofware ` menjadi `software `. Backspace tepat setelah
 koreksi mengembalikan kata aslinya dan kata itu tidak dikoreksi lagi.
 
-Antarmukanya grid padat responsif: kartu memakai lebar penuh
-jendela (tiga kartu sejajar di layar lebar, data belajar dan aturan
-aplikasi grid multi-kolom) dan menyusut rapi jadi satu kolom di
+Antarmukanya grid padat responsif: kartu memakai lebar dan tinggi
+penuh jendela (tiga kartu sejajar di layar lebar, data belajar dan
+aturan aplikasi grid multi-kolom, grafik statistik dan area log
+mengembang mengisi ruang) dan menyusut rapi jadi satu kolom di
 jendela sempit, tanpa ruang kosong terbuang.
 
 ## Instalasi

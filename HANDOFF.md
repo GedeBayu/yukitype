@@ -13,10 +13,13 @@ kapitalisasi awal kalimat dinyalakan pemilik). Milestone 3
 (installer per-pengguna + satu instance) terbit dan berjalan di
 laptop pemilik lewat updater (autostart masih menunjuk exe
 Downloads; tes instal dari Setup belum dilakukan). Milestone 3.1
-(layout grid padat responsif pilihan A) selesai dibangun dan
-dipaketkan; publikasi oleh agen induk. Berikutnya: tes perangkat
-3.1 + instal dari Setup (autostart folder baru/uninstall simpan
-data), lalu kunci v0.1.0 penuh.
+(layout grid padat responsif pilihan A) terbit dan terverifikasi di
+laptop pemilik (lebar penuh, statistik 6, mksh + grid belajar
+utuh); ruang kosong vertikal tersisa dibereskan di milestone
+3.1.1 (layout tinggi penuh, selesai dibangun + dipaketkan;
+publikasi oleh agen induk). Berikutnya: tes perangkat 3.1.1 +
+instal dari Setup (autostart folder baru/uninstall simpan data),
+lalu kunci v0.1.0 penuh.
 
 ## Arsitektur
 
@@ -58,11 +61,19 @@ data), lalu kunci v0.1.0 penuh.
   rilis; versi hanya tampil di bagian Pembaruan tab Status.
 - `src/app.rs` + `src/theme.rs` — UI egui Yukino Glass, termasuk bagian
   Pembaruan (dua tombol, progres, catatan rilis lipat, log live).
-  Layout grid padat responsif (3.1): lebar kartu eksplisit per baris
-  (`card`/`row_widths`/`cols_for` di app.rs), tab di atas, header +
-  tab beku di atas area scroll, daftar entri grid multi-kolom dengan
-  sel terkunci dan label dipotong + hover. Screenshot verifikasi
-  tiap tab 1920x1080 + 900x700 di `docs/layout-3.1/`.
+  Layout grid padat responsif (3.1) + tinggi penuh (3.1.1): lebar
+  dan tinggi kartu eksplisit per baris/kolom (`card` menerima
+  `outer_h`, `row_widths`/`cols_for` di app.rs), tab di atas,
+  header + tab beku di atas area scroll, daftar entri grid
+  multi-kolom dengan sel terkunci dan label dipotong + hover.
+  Tinggi area konten di bawah header dibagikan ke tiap tab supaya
+  tidak ada panel menggantung; yang mengembang adalah grafik
+  statistik (dibatasi 380px, sisa ruang dibagi rata), log
+  pembaruan, dan area daftar/log. Estimasi tinggi isi non-fleksibel
+  ada di app.rs — bila label/teks berubah, cek lagi screenshot
+  supaya total tidak meluber. Screenshot verifikasi tiap tab
+  1920x1080 + 900x700 + 1200x600 di `docs/layout-3.1.1/`
+  (3.1 di `docs/layout-3.1/`).
 - `tests/dictionary_battery.rs` — baterai uji kamus asli (ignored,
   butuh env `YUKITYPE_ID_DIC`/`YUKITYPE_EN_DIC`).
 

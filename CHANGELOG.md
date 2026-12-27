@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.1.0-milestone.3.1.1
+
+- Layout tinggi penuh: setelah 3.1 terverifikasi memakai lebar penuh
+  di laptop pemilik, ruang kosong vertikal di bawah kartu (terutama
+  tab Aplikasi dan Log di layar penuh) dibereskan. Semua tab kini
+  mengisi tinggi penuh jendela: Status membagi tinggi ke baris atas,
+  Statistik (grafik meninggi, dibatasi supaya batang tidak raksasa)
+  + Pembaruan (area log pembaruan mengembang), dan Batas kemampuan
+  ringkas di bawah; Kamus Pribadi kedua kolom sama tinggi dengan
+  area daftar mengembang; Aplikasi dan Log kartunya mengisi tinggi
+  penuh dan daftar/isi log mengembang di dalamnya saat dibuka
+  (saat dilipat latar kartu tetap penuh). Padding halaman dan jarak
+  antar kartu sedikit dilonggarkan supaya tidak mepet tepi.
+  Jendela pendek/sempit tetap scroll tanpa teks kepotong. Hanya
+  layout: perilaku dan format pengaturan tidak berubah.
+
 ## v0.1.0-milestone.3.1
 
 - Layout grid padat responsif (pilihan A pemilik dari tiga gambaran

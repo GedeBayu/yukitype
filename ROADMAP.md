@@ -71,6 +71,18 @@ berikutnya dimulai. Daftar tertunda milestone berjalan ditutup dulu.
   perilaku/format pengaturan. Screenshot tiap tab lebar + sempit di
   `docs/layout-3.1/`.
 
+## Milestone 3.1.1 — layout tinggi penuh (selesai dibangun)
+
+- 3.1 terverifikasi di laptop pemilik (lebar penuh, data utuh),
+  tetapi tinggi masih kosong: kartu Aplikasi/Log menggantung di
+  atas, Status menyisakan ruang besar di bawah, kolom Kamus
+  Pribadi tidak seimbang tingginya.
+- Semua tab mengisi tinggi penuh jendela; elemen yang mengembang
+  adalah area isi nyata (grafik statistik, log pembaruan, daftar
+  belajar/aturan, isi log), bukan padding kosong. Jendela
+  pendek/sempit scroll dengan anggun. Hanya layout. Screenshot
+  tiap tab 1920x1080 + 900x700 + 1200x600 di `docs/layout-3.1.1/`.
+
 ## Berikutnya — kunci v0.1.0
 
 - Setelah tes perangkat milestone 3 lolos (instal tanpa prompt admin,
