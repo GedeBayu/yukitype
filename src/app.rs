@@ -1,8 +1,11 @@
 //! Antarmuka YukiType: tema Yukino Glass, empat tab (Status, Kamus
 //! Pribadi, Aplikasi, Log), layout grid padat responsif (milestone
-//! 3.1, pilihan A pemilik): kartu memakai lebar penuh jendela,
-//! berkolom banyak saat lebar dan menyusut jadi satu kolom saat
-//! sempit, tinggi kartu mengikuti isi. Tanpa sebutan teknologi di
+//! 3.1, pilihan A pemilik) yang mengisi lebar DAN tinggi penuh
+//! jendela (3.1.1): kartu berkolom banyak saat lebar, menyusut jadi
+//! satu kolom saat sempit, dan area isi nyata (grafik statistik,
+//! log pembaruan, daftar belajar/aturan/log) mengembang mengisi
+//! tinggi yang tersedia supaya tidak ada panel menggantung di atas
+//! dengan ruang kosong di bawahnya. Tanpa sebutan teknologi di
 //! UI; nomor versi hanya tampil di bagian Pembaruan tab Status
 //! (pengecualian yang disetujui pemilik, sama seperti FerraTune).
 //! Daftar/log panjang bisa dilipat, tertutup secara default, dan
@@ -251,17 +254,28 @@ impl YukiTypeApp {
     }
 
     /// Jarak antar kartu dalam satu baris/kolom.
-    const GAP: f32 = 8.0;
+    const GAP: f32 = 10.0;
     /// Margin dalam kartu kaca (16 kiri + 16 kanan).
     const CARD_MARGIN: f32 = 32.0;
 
     /// Kartu kaca selebar `outer_w` (termasuk margin); isi vertikal
     /// selebar sisanya. Lebar eksplisit membuat baris grid selalu
-    /// memakai lebar penuh jendela tanpa meluber.
-    fn card(ui: &mut egui::Ui, outer_w: f32, add: impl FnOnce(&mut egui::Ui)) {
+    /// memakai lebar penuh jendela tanpa meluber. `outer_h` memberi
+    /// tinggi minimum kartu (termasuk margin) supaya baris/kolom
+    /// mengisi tinggi penuh jendela (3.1.1); isi yang lebih tinggi
+    /// tetap membuat kartu tumbuh dan halaman scroll.
+    fn card(
+        ui: &mut egui::Ui,
+        outer_w: f32,
+        outer_h: Option<f32>,
+        add: impl FnOnce(&mut egui::Ui),
+    ) {
         theme::glass_card().show(ui, |ui| {
             ui.vertical(|ui| {
                 ui.set_width((outer_w - Self::CARD_MARGIN).max(180.0));
+                if let Some(h) = outer_h {
+                    ui.set_min_height((h - Self::CARD_MARGIN).max(60.0));
+                }
                 add(ui);
             });
         });
@@ -346,53 +360,75 @@ impl YukiTypeApp {
         });
     }
 
-    fn status_tab(&mut self, ui: &mut egui::Ui) {
+    /// Perkiraan tinggi kartu Batas kemampuan pada lebar ini
+    /// (teks membungkus); dipakai membagi tinggi tab Status supaya
+    /// baris Statistik + Pembaruan mengembang mengisi sisa tinggi
+    /// dan kartu batas tetap ringkas di bawah.
+    fn batas_height(avail: f32) -> f32 {
+        let inner = (avail - Self::CARD_MARGIN).max(200.0);
+        let chars_per_line = (inner / 6.3).max(40.0);
+        let lines = (560.0 / chars_per_line).ceil();
+        42.0 + 20.0 + lines * 17.0
+    }
+
+    fn status_tab(&mut self, ui: &mut egui::Ui, avail_h: f32) {
         let avail = ui.available_width();
+        let batas_h = Self::batas_height(avail);
+        // Tinggi baris kartu atas (isi alaminya segitu di layar
+        // lebar/sedang); sisanya untuk Statistik + Pembaruan.
+        let top_h = (avail_h * 0.19).clamp(168.0, 188.0);
         if avail >= 1120.0 {
             // Layar lebar: tiga kartu sejajar, lalu Statistik +
-            // Pembaruan berdampingan.
+            // Pembaruan berdampingan mengisi sisa tinggi.
+            let flex_h = (avail_h - top_h - batas_h - Self::GAP * 2.0 - 20.0).max(320.0);
             let w = Self::row_widths(avail, &[1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]);
             Self::card_row(ui, |ui| {
-                self.status_card(ui, w[0]);
-                self.foreground_card(ui, w[1]);
-                self.monitoring_card(ui, w[2]);
+                self.status_card(ui, w[0], Some(top_h));
+                self.foreground_card(ui, w[1], Some(top_h));
+                self.monitoring_card(ui, w[2], Some(top_h));
             });
             ui.add_space(Self::GAP);
             let w = Self::row_widths(avail, &[0.42, 0.58]);
             Self::card_row(ui, |ui| {
-                self.stats_section(ui, w[0]);
-                self.update_section(ui, w[1]);
+                self.stats_section(ui, w[0], Some(flex_h));
+                self.update_section(ui, w[1], Some(flex_h));
             });
         } else if avail >= 700.0 {
             // Sedang: dua kartu atas, Pemantauan selebar penuh,
-            // Statistik + Pembaruan tetap berdampingan.
+            // Statistik + Pembaruan berdampingan mengisi sisa tinggi.
+            let monitoring_h = 156.0;
+            let flex_h =
+                (avail_h - top_h - monitoring_h - batas_h - Self::GAP * 3.0 - 24.0).max(320.0);
             let w = Self::row_widths(avail, &[0.5, 0.5]);
             Self::card_row(ui, |ui| {
-                self.status_card(ui, w[0]);
-                self.foreground_card(ui, w[1]);
+                self.status_card(ui, w[0], Some(top_h));
+                self.foreground_card(ui, w[1], Some(top_h));
             });
             ui.add_space(Self::GAP);
-            self.monitoring_card(ui, avail);
+            self.monitoring_card(ui, avail, Some(monitoring_h));
             ui.add_space(Self::GAP);
             let w = Self::row_widths(avail, &[0.45, 0.55]);
             Self::card_row(ui, |ui| {
-                self.stats_section(ui, w[0]);
-                self.update_section(ui, w[1]);
+                self.stats_section(ui, w[0], Some(flex_h));
+                self.update_section(ui, w[1], Some(flex_h));
             });
         } else {
-            // Sempit: satu kolom, semua kartu selebar penuh.
-            self.status_card(ui, avail);
+            // Sempit: satu kolom selebar penuh; Pembaruan menyerap
+            // sisa tinggi bila jendela sangat tinggi, selain itu
+            // halaman scroll seperti biasa.
+            let update_h = (avail_h - 720.0 - batas_h).max(380.0);
+            self.status_card(ui, avail, None);
             ui.add_space(Self::GAP);
-            self.foreground_card(ui, avail);
+            self.foreground_card(ui, avail, None);
             ui.add_space(Self::GAP);
-            self.monitoring_card(ui, avail);
+            self.monitoring_card(ui, avail, None);
             ui.add_space(Self::GAP);
-            self.stats_section(ui, avail);
+            self.stats_section(ui, avail, None);
             ui.add_space(Self::GAP);
-            self.update_section(ui, avail);
+            self.update_section(ui, avail, Some(update_h));
         }
         ui.add_space(Self::GAP);
-        Self::card(ui, avail, |ui| {
+        Self::card(ui, avail, Some(batas_h), |ui| {
             ui.label(egui::RichText::new("Batas kemampuan, apa adanya").strong());
             ui.label(
                 "Koreksi hanya untuk typo yang sangat yakin: satu kandidat, atau satu \
@@ -409,12 +445,12 @@ impl YukiTypeApp {
 
     /// Kartu Status koreksi; jumlah kata kamus menyatu di sini
     /// (milestone 3.1) supaya tidak ada kartu Kamus yang renggang.
-    fn status_card(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+    fn status_card(&mut self, ui: &mut egui::Ui, outer_w: f32, outer_h: Option<f32>) {
         let on = self.shared.is_enabled();
         let dict = self.shared.dict_status.lock().unwrap().clone();
         let count = self.shared.corrections_count.load(Ordering::Relaxed);
         let last = self.shared.last_correction.lock().unwrap().clone();
-        Self::card(ui, outer_w, |ui| {
+        Self::card(ui, outer_w, outer_h, |ui| {
             ui.label(egui::RichText::new("Status koreksi").strong());
             ui.horizontal(|ui| {
                 ui.label(
@@ -449,9 +485,9 @@ impl YukiTypeApp {
         });
     }
 
-    fn foreground_card(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+    fn foreground_card(&mut self, ui: &mut egui::Ui, outer_w: f32, outer_h: Option<f32>) {
         let fg = self.shared.foreground.lock().unwrap().clone();
-        Self::card(ui, outer_w, |ui| {
+        Self::card(ui, outer_w, outer_h, |ui| {
             ui.label(egui::RichText::new("Aplikasi depan").strong());
             ui.label(
                 egui::RichText::new(if fg.exe.is_empty() {
@@ -486,9 +522,9 @@ impl YukiTypeApp {
         });
     }
 
-    fn monitoring_card(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+    fn monitoring_card(&mut self, ui: &mut egui::Ui, outer_w: f32, outer_h: Option<f32>) {
         let hook = self.shared.hook_status.lock().unwrap().clone();
-        Self::card(ui, outer_w, |ui| {
+        Self::card(ui, outer_w, outer_h, |ui| {
             ui.label(egui::RichText::new("Pemantauan").strong());
             ui.label(hook);
             // Empat toggle dalam grid 2x2 ringkas; menyusut jadi
@@ -563,9 +599,9 @@ impl YukiTypeApp {
     /// Bagian Pembaruan: dua klik — Periksa pembaruan, lalu Unduh
     /// dan pasang — lengkap catatan rilis dan log pembaruan live.
     /// Nomor versi hanya tampil di bagian ini.
-    fn update_section(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+    fn update_section(&mut self, ui: &mut egui::Ui, outer_w: f32, outer_h: Option<f32>) {
         let inner_w = outer_w - Self::CARD_MARGIN;
-        Self::card(ui, outer_w, |ui| {
+        Self::card(ui, outer_w, outer_h, |ui| {
             ui.label(egui::RichText::new("Pembaruan").strong());
             ui.label(
                 egui::RichText::new(format!("Versi saat ini: {}", updater::CURRENT_VERSION))
@@ -698,9 +734,18 @@ impl YukiTypeApp {
                     }
                 });
             });
+            // Area log mengembang mengisi sisa tinggi kartu (3.1.1);
+            // catatan rilis yang terbuka mengambil jatahnya.
+            let log_h = outer_h
+                .map(|h| {
+                    let notes_h = if self.notes_expanded { 196.0 } else { 0.0 };
+                    (h - 276.0 - notes_h).max(90.0)
+                })
+                .unwrap_or(170.0);
             egui::ScrollArea::vertical()
                 .id_salt("update-log-scroll")
-                .max_height(170.0)
+                .max_height(log_h)
+                .auto_shrink([false, false])
                 .stick_to_bottom(true)
                 .show(ui, |ui| {
                     if self.update_log.is_empty() {
@@ -726,11 +771,11 @@ impl YukiTypeApp {
     }
 
     /// Statistik koreksi lokal (milestone 2): ringkas, grafik 7 hari.
-    fn stats_section(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+    fn stats_section(&mut self, ui: &mut egui::Ui, outer_w: f32, outer_h: Option<f32>) {
         let inner_w = outer_w - Self::CARD_MARGIN;
         let today = crate::state::local_date();
         let stats = self.shared.settings.lock().unwrap().stats.clone();
-        Self::card(ui, outer_w, |ui| {
+        Self::card(ui, outer_w, outer_h, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Statistik koreksi").strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -784,12 +829,25 @@ impl YukiTypeApp {
             let days = stats.last_7_days(&today);
             let max_n = days.iter().map(|(_, n)| *n).max().unwrap_or(0).max(1);
             let chart_w = inner_w.max(240.0);
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(chart_w, 74.0), egui::Sense::hover());
+            // Grafik meninggi mengisi sisa tinggi kartu (3.1.1),
+            // dibatasi supaya batang tidak raksasa di layar penuh;
+            // sisa ruang dibagi rata di atas/bawah grafik.
+            let chart_h = outer_h
+                .map(|h| (h - 198.0).clamp(74.0, 380.0))
+                .unwrap_or(74.0);
+            if let Some(h) = outer_h {
+                let spare = (h - 198.0 - chart_h).max(0.0);
+                if spare > 0.0 {
+                    ui.add_space(spare / 2.0);
+                }
+            }
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(chart_w, chart_h), egui::Sense::hover());
             let painter = ui.painter();
             let col_w = chart_w / 7.0;
             for (i, (label, n)) in days.iter().enumerate() {
                 let x = rect.left() + col_w * i as f32;
-                let bar_h = 44.0 * (*n as f32 / max_n as f32);
+                let bar_h = (chart_h - 30.0).max(10.0) * (*n as f32 / max_n as f32);
                 let bar = egui::Rect::from_min_size(
                     egui::pos2(x + col_w * 0.22, rect.bottom() - 18.0 - bar_h),
                     egui::vec2(col_w * 0.56, bar_h.max(2.0)),
@@ -818,33 +876,40 @@ impl YukiTypeApp {
         });
     }
 
-    fn personal_tab(&mut self, ui: &mut egui::Ui) {
+    fn personal_tab(&mut self, ui: &mut egui::Ui, avail_h: f32) {
         let avail = ui.available_width();
         if avail >= 980.0 {
             // Lebar: kiri kamus + singkatan bertumpuk, kanan data
-            // belajar dengan daftar kata grid multi-kolom.
+            // belajar; kedua kolom sama tinggi mengisi jendela
+            // (3.1.1), area daftar di dalamnya mengembang.
             let w = Self::row_widths(avail, &[0.46, 0.54]);
+            let col_h = avail_h - 16.0;
+            let personal_h = ((col_h - Self::GAP) * 0.48).max(240.0);
+            let abbr_h = (col_h - Self::GAP - personal_h).max(240.0);
             Self::card_row(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.set_width(w[0]);
-                    self.personal_card(ui, w[0]);
+                    self.personal_card(ui, w[0], Some(personal_h));
                     ui.add_space(Self::GAP);
-                    self.abbr_card(ui, w[0]);
+                    self.abbr_card(ui, w[0], Some(abbr_h));
                 });
-                self.learning_card(ui, w[1]);
+                self.learning_card(ui, w[1], Some(col_h.max(320.0)));
             });
         } else {
-            self.personal_card(ui, avail);
+            // Sempit bertumpuk; data belajar menyerap sisa tinggi
+            // bila jendela sangat tinggi, selain itu scroll.
+            let learning_h = (avail_h - 470.0).max(380.0);
+            self.personal_card(ui, avail, None);
             ui.add_space(Self::GAP);
-            self.abbr_card(ui, avail);
+            self.abbr_card(ui, avail, None);
             ui.add_space(Self::GAP);
-            self.learning_card(ui, avail);
+            self.learning_card(ui, avail, Some(learning_h));
         }
     }
 
-    fn personal_card(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+    fn personal_card(&mut self, ui: &mut egui::Ui, outer_w: f32, outer_h: Option<f32>) {
         let inner = outer_w - Self::CARD_MARGIN;
-        Self::card(ui, outer_w, |ui| {
+        Self::card(ui, outer_w, outer_h, |ui| {
             ui.label(egui::RichText::new("Kamus pribadi & pengecualian").strong());
             ui.label(
                 egui::RichText::new(
@@ -884,9 +949,13 @@ impl YukiTypeApp {
                     } else {
                         let cols = Self::cols_for(inner, 250.0, 3);
                         let cell_w = (inner - Self::GAP * (cols - 1) as f32) / cols as f32;
+                        let list_h = outer_h
+                            .map(|h| (h - 196.0).max(80.0))
+                            .unwrap_or(320.0);
                         egui::ScrollArea::vertical()
                             .id_salt("personal-scroll")
-                            .max_height(320.0)
+                            .max_height(list_h)
+                            .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 egui::Grid::new("personal-grid")
                                     .num_columns(cols)
@@ -945,9 +1014,9 @@ impl YukiTypeApp {
         });
     }
 
-    fn abbr_card(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+    fn abbr_card(&mut self, ui: &mut egui::Ui, outer_w: f32, outer_h: Option<f32>) {
         let inner = outer_w - Self::CARD_MARGIN;
-        Self::card(ui, outer_w, |ui| {
+        Self::card(ui, outer_w, outer_h, |ui| {
             ui.label(egui::RichText::new("Singkatan kustom").strong());
             ui.label(
                 egui::RichText::new(
@@ -1010,9 +1079,11 @@ impl YukiTypeApp {
             } else {
                 let cols = Self::cols_for(inner, 320.0, 3);
                 let cell_w = (inner - Self::GAP * (cols - 1) as f32) / cols as f32;
+                let list_h = outer_h.map(|h| (h - 208.0).max(80.0)).unwrap_or(240.0);
                 egui::ScrollArea::vertical()
                     .id_salt("abbr-scroll")
-                    .max_height(240.0)
+                    .max_height(list_h)
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
                         egui::Grid::new("abbr-grid")
                             .num_columns(cols)
@@ -1060,9 +1131,9 @@ impl YukiTypeApp {
         });
     }
 
-    fn learning_card(&mut self, ui: &mut egui::Ui, outer_w: f32) {
+    fn learning_card(&mut self, ui: &mut egui::Ui, outer_w: f32, outer_h: Option<f32>) {
         let inner = outer_w - Self::CARD_MARGIN;
-        Self::card(ui, outer_w, |ui| {
+        Self::card(ui, outer_w, outer_h, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Data belajar").strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1115,9 +1186,11 @@ impl YukiTypeApp {
                 // selebar sama supaya tombol Lupakan sejajar.
                 let cols = Self::cols_for(inner, 290.0, 4);
                 let cell_w = (inner - Self::GAP * (cols - 1) as f32) / cols as f32;
+                let list_h = outer_h.map(|h| (h - 182.0).max(120.0)).unwrap_or(460.0);
                 egui::ScrollArea::vertical()
                     .id_salt("learn-scroll")
-                    .max_height(460.0)
+                    .max_height(list_h)
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
                         egui::Grid::new("learn-grid")
                             .num_columns(cols)
@@ -1163,10 +1236,12 @@ impl YukiTypeApp {
         });
     }
 
-    fn apps_tab(&mut self, ui: &mut egui::Ui) {
+    fn apps_tab(&mut self, ui: &mut egui::Ui, avail_h: f32) {
         let avail = ui.available_width();
         let inner = avail - Self::CARD_MARGIN;
-        Self::card(ui, avail, |ui| {
+        // Kartu mengisi tinggi penuh jendela (3.1.1); daftar aturan
+        // mengembang di dalamnya saat dibuka.
+        Self::card(ui, avail, Some(avail_h.max(300.0)), |ui| {
             ui.label(egui::RichText::new("Aturan per aplikasi").strong());
             ui.label(
                 egui::RichText::new(
@@ -1204,8 +1279,8 @@ impl YukiTypeApp {
                     let rules_vec: Vec<(&String, &bool)> = rules.iter().collect();
                     egui::ScrollArea::vertical()
                         .id_salt("apps-scroll")
-                        .max_height(520.0)
-                        .auto_shrink([false, true])
+                        .max_height((avail_h - 192.0).max(160.0))
+                        .auto_shrink([false, false])
                         .show(ui, |ui| {
                             for chunk in rules_vec.chunks(cols) {
                                 ui.horizontal_top(|ui| {
@@ -1305,12 +1380,13 @@ impl YukiTypeApp {
         self.new_app.clear();
     }
 
-    fn log_tab(&mut self, ui: &mut egui::Ui) {
+    fn log_tab(&mut self, ui: &mut egui::Ui, avail_h: f32) {
         let avail = ui.available_width();
-        // Area log memakai tinggi yang tersedia (dibatasi supaya
-        // tetap nyaman di layar sangat tinggi).
-        let log_h = (ui.available_height() - 150.0).clamp(280.0, 680.0);
-        Self::card(ui, avail, |ui| {
+        // Kartu + area log mengisi tinggi penuh jendela (3.1.1),
+        // termasuk saat isi log dilipat: latar kartu tetap penuh,
+        // header lipat di atas.
+        let log_h = (avail_h - 142.0).max(200.0);
+        Self::card(ui, avail, Some(avail_h.max(300.0)), |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("Log diagnostik").strong());
                 let mut log_enabled = self.shared.settings.lock().unwrap().log_enabled;
@@ -1345,7 +1421,7 @@ impl YukiTypeApp {
                         .id_salt("main-log-scroll")
                         .max_height(log_h)
                         .stick_to_bottom(true)
-                        .auto_shrink([false, true])
+                        .auto_shrink([false, false])
                         .show(ui, |ui| {
                             if lines.is_empty() {
                                 ui.label(egui::RichText::new("Log kosong.").color(theme::TEXT_DIM));
@@ -1393,19 +1469,23 @@ impl eframe::App for YukiTypeApp {
             }
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::BG).inner_margin(12.0))
+            .frame(egui::Frame::new().fill(theme::BG).inner_margin(16.0))
             .show(ui, |ui| {
                 self.header(ui);
-                ui.add_space(8.0);
+                ui.add_space(10.0);
                 let tab = self.shared.settings.lock().unwrap().tab.min(3);
+                // Tinggi area konten di bawah header+tab: tiap tab
+                // membaginya supaya layout mengisi tinggi penuh
+                // jendela (3.1.1); jendela pendek tetap scroll.
+                let content_h = ui.available_height();
                 egui::ScrollArea::vertical()
                     .id_salt("tab-scroll")
                     .auto_shrink([false, false])
                     .show(ui, |ui| match tab {
-                        0 => self.status_tab(ui),
-                        1 => self.personal_tab(ui),
-                        2 => self.apps_tab(ui),
-                        _ => self.log_tab(ui),
+                        0 => self.status_tab(ui, content_h),
+                        1 => self.personal_tab(ui, content_h),
+                        2 => self.apps_tab(ui, content_h),
+                        _ => self.log_tab(ui, content_h),
                     });
             });
     }
