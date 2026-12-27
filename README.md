@@ -8,6 +8,14 @@ Contoh: mengetik `mmebuat ` di aplikasi apa pun langsung menjadi
 `membuat `, `sofware ` menjadi `software `. Backspace tepat setelah
 koreksi mengembalikan kata aslinya dan kata itu tidak dikoreksi lagi.
 
+**Status: v0.1.0 rilis penuh** (bukan prerelease), dikunci dari
+milestone 3.1.1 tanpa perubahan fitur/perilaku. Instal dari Setup,
+uninstall dengan data disimpan, lalu instal ulang dengan data utuh
+terverifikasi di laptop pemilik pada 2026-12-27 (autostart menunjuk
+folder terpasang, kamus/singkatan/undo utuh). Pengguna milestone
+3.1.1 menerima v0.1.0 lewat updater dua klik biasa, karena rilis
+penuh lebih baru daripada prerelease inti yang sama.
+
 Antarmukanya grid padat responsif: kartu memakai lebar dan tinggi
 penuh jendela (tiga kartu sejajar di layar lebar, data belajar dan
 aturan aplikasi grid multi-kolom, grafik statistik dan area log
@@ -32,7 +40,8 @@ Windows SmartScreen mungkin menampilkan peringatan "Windows protected
 your PC" saat pertama jalan. Klik **More info**, lalu **Run anyway**.
 Berkas `.sha256` pendamping di rilis bisa dipakai memverifikasi unduhan.
 
-Sudah menjalankan YukiType dari folder Downloads (milestone 1–2)?
+Sudah menjalankan YukiType dari folder Downloads (milestone 1–2)
+atau milestone 3.1.1?
 Pasang saja installer-nya: pengaturan dan kamus tetap utuh karena
 sudah di `%APPDATA%\YukiType`, dan autostart otomatis menunjuk folder
 baru saat YukiType terpasang pertama jalan (cek baris "Autostart

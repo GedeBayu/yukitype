@@ -4,22 +4,30 @@ Untuk agen/pengembang berikutnya. Baca ini sebelum mengubah apa pun.
 
 ## Status
 
-Milestone 1–2 diterbitkan dan terverifikasi di laptop pemilik
-(koreksi mmebuat→membuat, sofware→software, bisah→bisa + undo,
-singkatan mksh, kamus ID 45.788/EN 48.213 + frekuensi 50.491 kata
-terunduh, update 1.1→2 dua klik tukar exe + buka ulang terbukti,
-autostart terdaftar ke exe di Downloads dengan --minimized,
-kapitalisasi awal kalimat dinyalakan pemilik). Milestone 3
-(installer per-pengguna + satu instance) terbit dan berjalan di
-laptop pemilik lewat updater (autostart masih menunjuk exe
-Downloads; tes instal dari Setup belum dilakukan). Milestone 3.1
-(layout grid padat responsif pilihan A) terbit dan terverifikasi di
-laptop pemilik (lebar penuh, statistik 6, mksh + grid belajar
-utuh); ruang kosong vertikal tersisa dibereskan di milestone
-3.1.1 (layout tinggi penuh, selesai dibangun + dipaketkan;
-publikasi oleh agen induk). Berikutnya: tes perangkat 3.1.1 +
-instal dari Setup (autostart folder baru/uninstall simpan data),
-lalu kunci v0.1.0 penuh.
+**v0.1.0 rilis penuh** (bukan prerelease), dikunci dari milestone
+3.1.1 tanpa perubahan fitur/perilaku — hanya nomor versi naik
+(updater `CURRENT_VERSION`, installer, fallback versi CI;
+Cargo.toml memang sudah `0.1.0`). Milestone 1–3.1.1 diterbitkan
+dan terverifikasi di laptop pemilik: koreksi mmebuat→membuat,
+sofware→software, bisah→bisa + undo, singkatan mksh, kamus ID
+45.788/EN 48.213 + frekuensi 50.491 kata terunduh, update dua klik
+tukar exe + buka ulang terbukti, kapitalisasi awal kalimat
+dinyalakan pemilik, layout grid padat (3.1) + tinggi penuh (3.1.1)
+disetujui pemilik ("sesuai dengan obrolan kita"). Gerbang kunci
+v0.1.0 lolos di perangkat pada 2026-12-27: instal dari Setup
+3.1.1 tanpa administrator ke `%LOCALAPPDATA%\Programs\YukiType`
+(shortcut Desktop dicentang), log autostart menunjuk folder
+terpasang, data utuh, lalu uninstall dengan jawaban **No**
+(simpan data `%APPDATA%\YukiType`) dan instal ulang menemukan
+kamus/frekuensi/singkatan mksh utuh tanpa unduh ulang. Updater
+menganggap `0.1.0` lebih baru dari `0.1.0-milestone.3.1.1`
+(semver penuh > prerelease; dijaga unit test di updater.rs),
+jadi pengguna 3.1.1 naik ke v0.1.0 lewat dua klik biasa.
+
+Masih pending teruji di perangkat (jangan diklaim beres):
+restart/sign-out dengan autostart langsung ke tray, tidak-koreksi
+di Valorant dan kolom password, pemeriksaan ulang kolom password
+di Chrome.
 
 ## Arsitektur
 
@@ -154,8 +162,14 @@ lalu kunci v0.1.0 penuh.
 
 Pola sama dengan FerraTune/YukiSurf: egui 0.37, cross-compile dari Linux
 dengan cargo-xwin (`x86_64-pc-windows-msvc`), ikon lewat build.rs
-(llvm-rc saat cross-compile), prerelease per milestone berisi zip + exe
-+ Setup + SHA-256 masing-masing. CI GitHub Windows: fmt, clippy, test,
+(llvm-rc saat cross-compile). Rilis berisi zip + exe + Setup +
+SHA-256 masing-masing (milestone = prerelease; v0.1.0 = rilis
+penuh). Naikkan versi bersamaan di `CURRENT_VERSION`
+(src/updater.rs), `MyAppVersion` default installer, dan fallback
+versi CI; Cargo.toml mengikuti inti semver. Package lokal di
+`dist/`: `YukiType-v<versi>-windows-x64.zip` (isi YukiType.exe),
+`YukiType.exe`, masing-masing + `.sha256`; Setup dibuat CI dari
+tag. Update pengguna selalu dua klik dari dalam aplikasi. CI GitHub Windows: fmt, clippy, test,
 build, kompilasi installer; push tag v* mengunggah Setup + SHA-256 ke
 rilis tag itu setelah rilisnya dibuat. Installer belum ditandatangani
 digital (SmartScreen: More info > Run anyway; disebut di README).

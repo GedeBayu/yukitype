@@ -27,7 +27,12 @@ Terima kasih sudah mau membantu. Beberapa aturan main:
    `#7FD4FF`, tanpa aksen hijau, layout ringkas, tanpa nomor versi atau
    sebutan teknologi di UI, daftar/log panjang bisa dilipat dan tertutup
    secara default.
-8. Installer Inno Setup ada di `installer/YukiType.iss` (per-pengguna,
+8. Versi rilis naik bersamaan di `CURRENT_VERSION`
+   (`src/updater.rs`), `MyAppVersion` default di
+   `installer/YukiType.iss`, dan fallback versi di CI; jaga urutan
+   semver (rilis penuh > prerelease inti yang sama) dengan unit
+   test updater.
+9. Installer Inno Setup ada di `installer/YukiType.iss` (per-pengguna,
    tanpa admin; jangan ubah ke Program Files — updater harus bisa
    menukar exe). Nama mutex di skrip harus sama dengan `MUTEX_NAME` di
    `src/single_instance.rs`. CI Windows mengompilasinya tiap push dan

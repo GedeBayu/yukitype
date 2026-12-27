@@ -46,7 +46,7 @@ berikutnya dimulai. Daftar tertunda milestone berjalan ditutup dulu.
   Status, start ke tray; dimajukan dari milestone 3 atas permintaan
   pemilik).
 
-## Milestone 3 — installer (selesai dibangun, menunggu tes perangkat)
+## Milestone 3 — installer (selesai, terverifikasi di perangkat)
 
 - Installer Inno Setup per-pengguna ke
   `%LOCALAPPDATA%\Programs\YukiType` tanpa administrator, shortcut
@@ -83,10 +83,17 @@ berikutnya dimulai. Daftar tertunda milestone berjalan ditutup dulu.
   pendek/sempit scroll dengan anggun. Hanya layout. Screenshot
   tiap tab 1920x1080 + 900x700 + 1200x600 di `docs/layout-3.1.1/`.
 
-## Berikutnya — kunci v0.1.0
+## v0.1.0 — rilis penuh (dikunci 2026-12-27)
 
-- Setelah tes perangkat milestone 3 lolos (instal tanpa prompt admin,
-  autostart dari folder baru, data utuh, buka dobel, uninstall
-  menyimpan data lalu pasang lagi menemukan data utuh), kunci
-  **v0.1.0** sebagai rilis penuh, bukan prerelease.
-- Aturan per aplikasi yang lebih halus bila dibutuhkan dari hasil tes.
+- Tes perangkat lolos pada 2026-12-27: layout 3.1.1 disetujui
+  pemilik, instal dari Setup tanpa prompt admin ke folder
+  terpasang, autostart menunjuk folder baru, data utuh, uninstall
+  menyimpan data lalu pasang lagi menemukan data utuh.
+- v0.1.0 dikunci dari milestone 3.1.1 tanpa perubahan
+  fitur/perilaku, sebagai rilis penuh bukan prerelease; pengguna
+  3.1.1 naik lewat updater dua klik (penuh > prerelease).
+- Masih pending teruji di perangkat: restart/sign-out autostart
+  ke tray, tidak-koreksi di Valorant/kolom password, pemeriksaan
+  ulang kolom password di Chrome.
+- Berikutnya hanya bila pemilik minta: aturan per aplikasi yang
+  lebih halus dari hasil tes.

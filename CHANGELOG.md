@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.1.0
+
+- Rilis penuh pertama, dikunci dari milestone 3.1.1 **tanpa
+  perubahan fitur/perilaku**: hanya nomor versi yang naik dari
+  `0.1.0-milestone.3.1.1` menjadi `0.1.0` (updater, installer,
+  CI). Karena rilis penuh lebih baru daripada prerelease inti yang
+  sama, pengguna milestone 3.1.1 menerima v0.1.0 lewat updater dua
+  klik seperti biasa; urutan versi ini dijaga unit test.
+- Gerbang rilis terverifikasi di laptop pemilik pada 2026-12-27:
+  layout 3.1.1 disetujui, instal dari Setup tanpa administrator ke
+  `%LOCALAPPDATA%\Programs\YukiType` dengan shortcut Desktop,
+  autostart menunjuk folder terpasang, kamus/frekuensi/singkatan
+  `mksh`/undo utuh, lalu uninstall dengan jawaban simpan data dan
+  instal ulang menemukan data lama utuh tanpa unduh kamus ulang.
+- Masih belum teruji di perangkat (jujur): restart/sign-out dengan
+  autostart langsung ke tray, tidak-koreksi di Valorant dan kolom
+  password, serta pemeriksaan ulang kolom password di Chrome.
+
 ## v0.1.0-milestone.3.1.1
 
 - Layout tinggi penuh: setelah 3.1 terverifikasi memakai lebar penuh
